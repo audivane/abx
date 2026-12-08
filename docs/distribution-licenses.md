@@ -1,13 +1,8 @@
 # Distribution licenses and source materials
 
-Status: **browser-only distribution from 1.1.0**. The complete license,
-notice, source and build payload for the served codec files is generated from
-the repository by `tools/collect-browser-materials.mjs` and included in the
-site bundle.
+Audivane ABX is a browser-only distribution from version 1.1.0 onward. `tools/collect-browser-materials.mjs` generates the license, notice, source and build payload for the served WebAssembly codecs, and `npm run build:website-demo` packages that output with the site bundle.
 
-This page records what is shipped, under which license, and where the exact
-material lives. It is release engineering evidence; it does not replace legal
-review of the intended channels, regions or patent exposure.
+This document summarizes shipped components, their licenses and the required notices. It is a release engineering record and does not replace legal review of distribution channels, jurisdictions or codec patent exposure.
 
 ## License map
 
@@ -17,99 +12,71 @@ review of the intended channels, regions or patent exposure.
 | liblc3 1.1.3 | Apache-2.0 | Supplemental browser LC3 WASM module |
 | AOSP libldac (`eeee1a3f…`) | Apache-2.0, including AOSP `NOTICE` | Supplemental browser LDAC encoder WASM |
 | hegdi/libldacdec (`7f3bd6cc…`) | MIT, copyright 2021 Dirk Helbig | Supplemental browser LDAC decoder WASM |
-| React / React DOM 19.3.1 | MIT | Bundled client JavaScript |
-| Audivane Mono Latin (derived from IBM Plex Mono) | SIL Open Font License 1.1 | Self-hosted font; `apps/client/public/ibm-plex-OFL.txt` |
-| Geist (Latin subset of the variable font) | SIL Open Font License 1.1 | Self-hosted font; `apps/client/public/geist-OFL.txt` |
-| Measurement attribution | MIT notice in `packages/measurements/NOTICE.md` | Translated loudness implementation and retained comparison code |
+| React and React DOM 19.3.1 | MIT | Bundled client JavaScript |
+| `uqr` 0.1.3 | MIT | Bundled client JavaScript (share dialog QR codes) |
+| Audivane Mono Latin (derived from IBM Plex Mono) | SIL Open Font License 1.1 | Self-hosted font (`apps/client/public/ibm-plex-OFL.txt`) |
+| Geist 1.9.2 (Latin subset of the variable font) | SIL Open Font License 1.1 | Self-hosted font (`apps/client/public/geist-OFL.txt`) |
+| Measurement attribution | MIT notice in `packages/measurements/NOTICE.md` | Translated loudness calculation and comparison code |
 | `@ffmpeg/ffmpeg` 0.12.15 | MIT | Browser wrapper |
 | `@ffmpeg/core` 0.12.10 | GPL-2.0-or-later | Browser WASM core |
 
-Do not replace any dependency license with the project's AGPL-3.0-only
-license. The AGPL applies to Audivane's own code only.
+Audivane's AGPL-3.0-only license applies only to Audivane's own code; never replace any dependency's license with it.
 
-## Generate the browser materials
+## Generating the browser materials
 
-The collector verifies the exact distributed bytes, downloads the source
-archives for the inferred build provenance, extracts the complete license
-texts and the build scripts, and writes a hashed inventory:
+Run the collector to verify distributed codec bytes, download pinned upstream source archives, extract upstream license texts and build scripts, and write `build/browser-materials/`:
 
 ```bash
 node tools/collect-browser-materials.mjs
-# -> build/browser-materials/
 ```
 
-```text
-build/browser-materials/
-  distributed/...               exact npm tarball, package files and served
-                                supplemental modules with their hashes
-  sources/...                   exact upstream source archives (verified)
-  toolchain/...                 optional Emscripten/emsdk source archives
-  licenses/<component>/...      complete upstream license/notice files
-  build/...                     build scripts, glue sources and extracted
-                                ffmpeg.wasm Dockerfile/build files
-  provenance/...                source-ref evidence, reproduction record,
-                                toolchain pins and evidence bounds
-  NOTICES.md                    human-readable notice inventory
-  SOURCE-OFFER.md               source URLs, build and reproduction notes
-  REPORT.json                   machine-readable source completeness and
-                                evidence bounds
-  MANIFEST.json                 every material file with its SHA-256
-```
-
-Useful variants:
+Additional flags:
 
 ```bash
-# no network; fail if an archive is missing
+# Offline check; fail if any archive is missing
 node tools/collect-browser-materials.mjs --offline
 
-# verify an existing materials tree against MANIFEST.json
+# Verify an existing tree against MANIFEST.json
 node tools/collect-browser-materials.mjs --verify
 
-# fail when a required source archive is missing
+# Fail if any required source archive is missing
 node tools/collect-browser-materials.mjs --require-complete
 ```
 
-`npm run build:website-demo` runs the collector and packages its output with
-the site bundle, so the source offer served at `/sources/` is tied to the exact
-compiled page.
+Generated layout under `build/browser-materials/`:
 
-## Corresponding source
+```text
+build/browser-materials/
+  distributed/             npm tarball, package files and served supplemental modules
+  sources/                 verified upstream source archives
+  toolchain/               optional Emscripten/emsdk source archives
+  licenses/<component>/    upstream license and notice files
+  build/                   build scripts, C glue sources and ffmpeg.wasm build files
+  provenance/              source-commit evidence, reproduction notes and toolchain pins
+  NOTICES.md               human-readable notice inventory
+  SOURCE-OFFER.md          source URLs and rebuild instructions
+  REPORT.json              machine-readable completeness and evidence bounds
+  MANIFEST.json            SHA-256 manifest for every file
+```
 
-The served files are `@ffmpeg/core` 0.12.10 plus the local LC3/LDAC WASM builds.
-The material set provides:
+`npm run build:website-demo` invokes the collector automatically so the `/sources/` payload matches the compiled client bundle.
 
-- the exact npm core tarball, every served file hash and the inferred release
-  commit;
-- the pinned liblc3 source archive (SHA-256 verified);
-- the pinned AOSP libldac and hegdi/libldacdec commits and their source
-  archives;
-- the build scripts (`tools/build_codec_wasm.sh`), the Emscripten identity and
-  the C glue sources (`tools/lc3_wasm.c`, `tools/ldac_wasm.c`);
-- the complete upstream license and notice texts.
+## Corresponding source and preserved notices
 
-A public release should place `NOTICES.md`, the license tree and the source
-offer beside the deployed page (or provide a durable equivalent download offer
-for the same exact sources). Retain the material for as long as the served
-files remain published.
+Public web releases must serve `NOTICES.md`, the license tree and the corresponding source offer beside the app (or via an equivalent durable download for the exact same sources) for as long as the codec binaries remain published. The payload covers the `@ffmpeg/core` 0.12.10 tarball and its pinned upstream sources, the pinned liblc3, AOSP libldac and hegdi/libldacdec archives, `tools/build_codec_wasm.sh`, `tools/lc3_wasm.c`, `tools/ldac_wasm.c` and all upstream notices.
 
-## Preserved notices
+Keep these notice files with every release:
 
-Keep these with the release:
+- `apps/client/public/ibm-plex-OFL.txt` and `apps/client/public/geist-OFL.txt` beside the font assets
+- `packages/measurements/NOTICE.md` (copied into the client bundle as `measurements-NOTICE.md`)
+- `LICENSE` and `THIRD_PARTY_NOTICES.md`
 
-- `apps/client/public/ibm-plex-OFL.txt` and `geist-OFL.txt` beside the font
-  assets.
-- `packages/measurements/NOTICE.md` (the client bundle copies it as
-  `measurements-NOTICE.md`).
-- The project `LICENSE` and the current `THIRD_PARTY_NOTICES.md`.
+## Open publication items
 
-## Remaining gates
+- [x] Pin browser codec sources and build commands.
+- [x] Collect upstream license texts, notices and matching source archives.
+- [x] Provide a SHA-256 manifest for the materials tree.
+- [ ] Complete legal review of distribution channels and codec patent exposure.
+- [ ] Verify the final deployed site files against the generated bundle.
 
-- [x] Pin exact browser codec sources and build commands.
-- [x] Collect complete browser license/notice texts and matching source archives.
-- [x] Provide a machine-checkable material manifest.
-- [ ] Legal review of the intended channels and codec patent exposure.
-- [ ] Review the final deployed bundle contents, not only the checkout.
-
-See [browser materials](browser-materials.md) and the
-[third-party inventory](../THIRD_PARTY_NOTICES.md) for the short release-facing
-table.
+See [browser materials](browser-materials.md) for exact hashes and provenance details, and [third-party notices](../THIRD_PARTY_NOTICES.md) for the release inventory table.

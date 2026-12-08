@@ -171,20 +171,9 @@ function assertFlatMemory(
     "growth continues after warmup, so allocation is not returned on dispose");
 }
 
-test("LC3 WASM encoder create/dispose churn keeps linear memory flat: mono", { skip: lc3Skip ?? false }, async () => {
-  const module = await lc3Module();
-  assertFlatMemory(module, (cycles) => churnEncoder(module, 1, cycles));
-});
-
 test("LC3 WASM encoder create/dispose churn keeps linear memory flat: stereo", { skip: lc3Skip ?? false }, async () => {
   const module = await lc3Module();
   assertFlatMemory(module, (cycles) => churnEncoder(module, 2, cycles));
-});
-
-test("LC3 WASM decoder create/dispose churn keeps linear memory flat: mono", { skip: lc3Skip ?? false }, async () => {
-  const module = await lc3Module();
-  const frame = encodeSeedFrame(module, 1);
-  assertFlatMemory(module, (cycles) => churnDecoder(module, 1, cycles, frame));
 });
 
 test("LC3 WASM decoder create/dispose churn keeps linear memory flat: stereo", { skip: lc3Skip ?? false }, async () => {

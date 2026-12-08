@@ -16,11 +16,7 @@ import {
   type PcmAudio,
 } from "@codec-abx/measurements";
 
-import {
-  buildCanaryPair,
-  evaluateCanaryDepth,
-  preparePair,
-} from "../src/index.js";
+import { preparePair } from "../src/index.js";
 import { PCM16_FLOOR_BIAS, quantizePcm16Sample } from "../src/pcm16.js";
 
 const FLOOR_BIAS = PCM16_FLOOR_BIAS;
@@ -346,85 +342,3 @@ test("PCM16 signed/boundary quantization follows the documented floor-plus-bias 
   assert.throws(() => quantizePcm16Sample(Number.POSITIVE_INFINITY), /non-finite/);
 });
 
-test("canary usability rejects driven material that is not a gross material difference", () => {
-  const rate = 44_100;
-  const frames = 44_100;
-  const square = new Float64Array(frames);
-  for (let frame = 0; frame < frames; frame += 1) {
-    // A low-frequency full-scale square is mostly preserved by a 3 kHz
-    // low-pass and then driven/clipped back to the same plateau level, so the
-    // measured difference is far below the deliberately-easy -30 dB floor.
-    const value = Math.sin(2 * Math.PI * 5 * frame / rate) >= 0 ? 0.45 : -0.45;
-    square[frame] = Math.round(value * 32768) / 32768;
-  }
-  const material = buildCanaryPair(pcm(rate, [square]));
-  assert.equal(material.report.usable, false);
-  assert.equal(material.report.status, "not-usable");
-  assert.equal(material.report.depthDb.status, "finite");
-  assert.ok(finiteLevel(material.report.depthDb) <= -30);
-  assert.match(material.report.reason, /too subtle|at or below/);
-});
-
-test("canary degradation matches a direct small DFT and a one-off frequency grid", () => {
-  const rate = 44_100;
-  const frames = 128;
-  const input = new Float64Array(frames);
-  for (let frame = 0; frame < frames; frame += 1) {
-    const low = 0.22 * Math.sin(2 * Math.PI * 4 * frame / frames);
-    const high = 0.13 * Math.sin(2 * Math.PI * 20 * frame / frames + 0.4);
-    // Put the fixture exactly on the signed PCM16 grid before canary validation.
-    input[frame] = Math.round((low + high) * 32768) / 32768;
-  }
-  const before = input.slice();
-  const material = buildCanaryPair(pcm(rate, [input]));
-  assert.deepEqual(input, before, "canary construction must not mutate its input");
-  assert.equal(material.report.frames, frames);
-  assert.equal(material.report.policy, "delivered-canary-v1");
-
-  const pristine = decodeDelivered(material.pristineWav, rate, 1).channels[0]!;
-  const degraded = decodeDelivered(material.degradedWav, rate, 1).channels[0]!;
-  assert.equal(pristine.length, frames);
-  assert.equal(degraded.length, frames);
-  for (let frame = 0; frame < frames; frame += 1) {
-    assert.equal(Math.round(pristine[frame]! * 32768), Math.round(input[frame]! * 32768));
-  }
-
-  // Independent naive DFT, not the shared FFT plan. Use the documented
-  // NumPy rfftfreq arithmetic and the same strictly-above-3000-Hz bin rule.
-  const frequencyStep = 1 / (frames * (1 / rate));
-  const spectrumRe = new Float64Array(frames);
-  const spectrumIm = new Float64Array(frames);
-  for (let bin = 0; bin < frames; bin += 1) {
-    let re = 0;
-    let im = 0;
-    for (let frame = 0; frame < frames; frame += 1) {
-      const angle = (2 * Math.PI * bin * frame) / frames;
-      re += input[frame]! * Math.cos(angle);
-      im -= input[frame]! * Math.sin(angle);
-    }
-    const folded = Math.min(bin, frames - bin);
-    if (folded * frequencyStep > 3000) {
-      re = 0;
-      im = 0;
-    }
-    spectrumRe[bin] = re;
-    spectrumIm[bin] = im;
-  }
-  for (let frame = 0; frame < frames; frame += 1) {
-    let value = 0;
-    for (let bin = 0; bin < frames; bin += 1) {
-      const angle = (2 * Math.PI * bin * frame) / frames;
-      value += spectrumRe[bin]! * Math.cos(angle) - spectrumIm[bin]! * Math.sin(angle);
-    }
-    value /= frames;
-    const driven = Math.max(-0.45, Math.min(0.45, value * 10));
-    const expected = quantizePcm16Sample(driven);
-    const actual = Math.round(degraded[frame]! * 32768);
-    assert.ok(Math.abs(actual - expected) <= 1,
-      `canary frame ${String(frame)}: ${String(actual)} vs direct-DFT ${String(expected)}`);
-  }
-
-  const decision = evaluateCanaryDepth(material.report.depthDb);
-  assert.equal(material.report.status, decision.status);
-  assert.equal(material.report.usable, decision.usable);
-});

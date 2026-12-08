@@ -1,22 +1,16 @@
-# Audivane release preparation
+# Release preparation
 
-Status: **1.1.3, browser-only.** The version is assigned across workspace
-manifests, internal dependencies, lockfiles and application metadata. Read the
-[changelog](../CHANGELOG.md) for the current notes.
+Audivane ABX 1.1.4 is a browser-only release. The version number is synchronized across workspace manifests, internal package dependencies, lockfiles and application metadata. See the [changelog](../CHANGELOG.md) for release notes.
 
-## Release route
+## Release workflow
 
-Publish from [audivane/abx](https://github.com/audivane/abx) and deploy the
-matching site bundle to <https://audivane.app/abx/>. Prepare the reviewed source
-commit, build the site bundle, verify its metadata and materials, then stage a
-GitHub draft release. Keep public links on the latest published release until
-the draft is published. Never relabel earlier packages under a new version.
+Releases are published from [audivane/abx](https://github.com/audivane/abx) and deployed to <https://audivane.app/abx/>. Build the site bundle from the reviewed release commit, verify its metadata and source materials, and stage a GitHub draft release. Keep public links pointing to the latest published release until the draft goes live, and never relabel an earlier artifact with a new version number.
 
-Checks cover version consistency, TypeScript compilation, unit and tooling
-tests, the built site bundle, and browser acceptance in development and
-production builds.
+## Building the site bundle
 
-## Site bundle
+Build the optional LC3 and LDAC modules with `tools/build_codec_wasm.sh` first when releasing all eleven codec options. If those assets are omitted, LC3 and LDAC remain unavailable and that omission must be noted in the release.
+
+Run the release checks and bundle build:
 
 ```sh
 npm ci
@@ -27,55 +21,28 @@ npm run build:website-demo
 npm run test:browser
 ```
 
-`npm run build:website-demo` writes `build/website-demo/` with:
+`npm run build:website-demo` writes `build/website-demo/` containing:
 
-- `abx-demo-<version>.tar.zst`: the client built under `/abx/`;
-- `audivane-source.tar.gz`: matching application source;
-- `browser-codec-materials.tar.gz`, `NOTICES.md`, `SOURCE-OFFER.md` and
-  `REPORT.json`: exact codec source, build and notice materials;
-- `SHA256SUMS.txt`, `release.json` and `manifest.json`.
+- `abx-demo-<version>.tar.zst`: the production client built with base `/abx/`
+- `audivane-source.tar.gz`: the matching application source archive
+- `browser-codec-materials.tar.gz`, `NOTICES.md`, `SOURCE-OFFER.md` and `REPORT.json`: exact codec source, build and notice materials
+- `SHA256SUMS.txt`, `release.json` and `manifest.json`
 
-The build refuses source that changes while it compiles or collects materials.
-It also checks that the built `index.html` keeps its title, meta description,
-`https://audivane.app/abx/` canonical URL and Open Graph/Twitter tags. The page
-must stay indexable: no `robots` meta is injected.
+The build aborts if tracked inputs change while compiling or collecting materials. It also checks that the built `index.html` retains its title, meta description, `https://audivane.app/abx/` canonical URL and Open Graph/Twitter tags without injecting a `robots` noindex tag.
 
-Deploy the unpacked contents of the demo archive so the app is served at
-`/abx/` and the source offer at `/sources/`. The site repository owns DNS,
-caching and any redirects from the old `/abx/demo/` path. Keep the SHA-256
-files and the exact materials beside the deployed page or on a durable download
-offer for the same bytes.
+Unpack `abx-demo-<version>.tar.zst` so the client is served at `/abx/` and publish the source offer at `/sources/`. The website repository manages DNS, caching headers and redirects from the former `/abx/demo/` path. Retain the SHA-256 sums and corresponding source materials for as long as the served codec files remain online.
 
-Build the optional LC3 and LDAC modules first
-(`tools/build_codec_wasm.sh`) when releasing an eleven-codec site. A partial
-asset set makes those codecs unavailable; it must be recorded, not implied.
+## Licenses and fonts
 
-## Exact notices and matching source
+Audivane's application code is licensed under [AGPL-3.0-only](../LICENSE), copyright 2026 Triet (`@Triet1402`). Bundled dependencies keep their own licenses, including `@ffmpeg/core` (GPL-2.0-or-later) and the supplemental LC3/LDAC modules; see [third-party notices](../THIRD_PARTY_NOTICES.md), [distribution licenses](distribution-licenses.md) and [browser materials](browser-materials.md) for full obligations and provenance.
 
-AGPL-3.0-only covers the [project-owned code](../LICENSE), copyright
-`2026 Triet (@Triet1402)`. Each dependency retains its own license. The
-[third-party inventory](../THIRD_PARTY_NOTICES.md) and
-[browser materials](browser-materials.md) describe the full license texts,
-source archives, exact pins, build scripts and binary provenance.
+`npm run check:fonts` verifies the bundled font subsets against `third_party/fonts.json`; see [font licensing](font-licensing.md).
 
-`@ffmpeg/core` declares GPL-2.0-or-later. The supplemental LC3/LDAC WASM is
-built from pinned liblc3, AOSP libldac and hegdi/libldacdec sources. Web
-publication needs the complete corresponding source and build materials for the
-exact served files; the npm tarball alone is not enough.
+## Release checklist
 
-`npm run check:fonts` verifies every bundled renamed font subset against
-`third_party/fonts.json`; the verified properties are listed in
-[font licensing](font-licensing.md).
-
-## Acceptance and publication gates
-
-- [x] Version bump across workspace manifests and lockfile.
-- [x] TypeScript, unit, tooling and browser checks.
-- [x] Site bundle with checked indexable metadata.
-- [x] Browser codec source/build/notice materials collected and verified.
-- [ ] Review the final bundle and source offer against the deployed bytes.
-- [ ] Legal review of the intended channels and codec patent exposure.
-
-Build success, automated browser checks and physical listening are separate
-results. Do not promote a candidate until its required checks pass, and do not
-work around a failing browser test.
+- [x] Synchronize version numbers across workspace manifests and lockfile.
+- [x] Pass TypeScript, unit, tooling and browser checks.
+- [x] Build the site bundle with verified indexable metadata.
+- [x] Collect and verify browser codec source, build and notice materials.
+- [ ] Verify the deployed site bytes and source offer against the built bundle.
+- [ ] Complete legal review of distribution channels and codec patent exposure.

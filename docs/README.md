@@ -1,13 +1,13 @@
 # Documentation
 
-| Task | Guide |
+| Topic | Guide |
 | --- | --- |
-| Use Audivane | [Overview](../README.md) |
-| Build, change or check it | [Development](development.md) |
-| Understand the audio policy | [Methodology](methodology.md), [input limits](audio-import.md) |
-| Prepare a release | [Release guide](releasing.md) |
-| Review licenses and source offers | [Browser materials](browser-materials.md), [distribution licenses](distribution-licenses.md) |
-| Check fonts | [Font licensing](font-licensing.md) |
+| Overview and quick start | [README](../README.md) |
+| Build, test and develop | [Development](development.md) |
+| Alignment, loudness and scoring rules | [Scientific policy](methodology.md) |
+| Supported input formats and limits | [Audio import](audio-import.md) |
+| Release builds and site bundle | [Release guide](releasing.md) |
+| Licenses, notices and source materials | [Distribution licenses](distribution-licenses.md), [Browser materials](browser-materials.md) |
+| Bundled webfont subsets | [Font licensing](font-licensing.md) |
 
-[Architecture decision](adr/0001-local-audio-runtime.md) records the current
-architecture decision. [Changelog](../CHANGELOG.md) lists release features.
+The [local audio runtime decision](adr/0001-local-audio-runtime.md) records the browser-only architecture, and the [changelog](../CHANGELOG.md) lists release changes.

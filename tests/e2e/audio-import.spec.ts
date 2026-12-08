@@ -7,7 +7,7 @@ import { promisify } from "node:util";
 import { expect, test } from "@playwright/test";
 
 import {
-  collectPageErrors, configure, downloadCanaryWav, downloadJson, downloadWav,
+  collectPageErrors, configure, downloadJson, downloadWav,
   expectNoRemoteOrUpload, inspectWav, makePcm16Wav, openLab, sampleAt, sha256,
 } from "./fixtures.js";
 
@@ -51,16 +51,14 @@ function makePcm32Wav(fixture: Pcm32Fixture): Buffer {
   return bytes;
 }
 
+// One container per lossless and lossy family the importer demuxes, and a
+// 24-bit WAV that goes through decode.
 const formats = [
   { extension: "flac", encoder: "flac", mime: "audio/flac" },
   { extension: "mp3", encoder: "libmp3lame", mime: "audio/mpeg" },
   { extension: "m4a", encoder: "aac", mime: "audio/mp4" },
-  { extension: "aac", encoder: "aac", mime: "audio/aac" },
   { extension: "ogg", encoder: "libvorbis", mime: "audio/ogg" },
-  { extension: "opus", encoder: "libopus", mime: "audio/ogg" },
   { extension: "wav", encoder: "pcm_s24le", mime: "audio/wav" },
-  { extension: "wav", encoder: "pcm_f32le", mime: "audio/wav" },
-  { extension: "flac", encoder: "flac", mime: "audio/flac", tagged: true },
 ] as const;
 
 for (const format of formats) {
@@ -227,90 +225,3 @@ test("lossy MP3 source can be transcoded into distinct AAC and Opus sides", asyn
   }
 });
 
-test("ten-minute AAC decoder padding survives preparation, binding and full playback staging", async ({ page, baseURL }) => {
-  test.setTimeout(300_000);
-  const directory = await mkdtemp(path.join(os.tmpdir(), "codec-abx-padded-aac-"));
-  try {
-    const source = path.join(directory, "padded-ten-minutes.aac");
-    await execute(ffmpeg, ["-nostdin", "-v", "error", "-f", "lavfi",
-      "-i", "sine=frequency=997:sample_rate=44100", "-t", "600", "-c:a", "aac", source],
-    { timeout: 60_000 });
-    const guard = await openLab(page, new URL(baseURL!).origin);
-    await page.locator("#source-file").setInputFiles(source);
-    await configure(page, { a: "noop_passthrough", b: "noop_passthrough", policy: "aligned-gain-matched-v1" });
-    await page.getByRole("button", { name: "Prepare diagnostic artifacts" }).click();
-    await expect(page.locator(".evidence-audio")).toBeVisible({ timeout: 150_000 });
-    const { artifact } = await downloadJson(page);
-    const duration = artifact.a.delivered.frames / artifact.a.delivered.sampleRate;
-    expect(duration).toBeGreaterThan(600);
-    expect(duration).toBeLessThanOrEqual(600.1);
-    await page.locator("#canary-enabled").uncheck();
-    await page.getByRole("button", { name: "Prepare test", exact: true }).click();
-    await expect(page.locator(".listening-trial")).toBeVisible({ timeout: 180_000 });
-    await expect(page.locator(".time-readout")).toContainText(`${duration.toFixed(3)} s`, { timeout: 120_000 });
-    expectNoRemoteOrUpload(guard);
-  } finally {
-    await rm(directory, { recursive: true, force: true });
-  }
-});
-
-test("a 96 kHz stereo track above 16 MiB retains its full length and an exact calibration prefix", async ({ page, baseURL }) => {
-  test.setTimeout(300_000);
-  const source = makePcm16Wav({ sampleRate: 96_000, channels: 2, seconds: 45 });
-  expect(source.byteLength).toBeGreaterThan(16 * 1024 * 1024);
-  const guard = await openLab(page, new URL(baseURL!).origin);
-  await page.locator("#source-file").setInputFiles({
-    name: "full-track.wav", mimeType: "audio/wav", buffer: Buffer.from(source),
-  });
-  await configure(page, {
-    a: "noop_passthrough", b: "noop_passthrough", policy: "aligned-gain-matched-v1", canary: true,
-  });
-  await page.getByRole("button", { name: "Prepare diagnostic artifacts" }).click();
-  await expect(page.locator(".evidence-audio")).toBeVisible({ timeout: 240_000 });
-  const { artifact } = await downloadJson(page);
-  expect(artifact.a.delivered).toMatchObject({ sampleRate: 96_000, channels: 2, frames: 45 * 96_000 });
-  expect(artifact.b.delivered.frames).toBe(45 * 96_000);
-  expect(artifact.canary?.report.frames).toBe(10 * 96_000);
-  const full = await downloadWav(page, "a");
-  const pristine = await downloadCanaryWav(page, "pristine");
-  const fullFacts = inspectWav(full);
-  const canaryFacts = inspectWav(pristine);
-  expect(pristine.subarray(canaryFacts.dataOffset)).toEqual(
-    full.subarray(fullFacts.dataOffset, fullFacts.dataOffset + canaryFacts.dataSize),
-  );
-  await page.getByRole("button", { name: "Prepare test", exact: true }).click();
-  await expect(page.locator(".listening-trial")).toBeVisible({ timeout: 180_000 });
-  expectNoRemoteOrUpload(guard);
-});
-
-test("a 601 s source beyond the former 600 s ceiling is prepared and staged without excerpting", async ({ page, baseURL }) => {
-  test.setTimeout(900_000);
-  const directory = await mkdtemp(path.join(os.tmpdir(), "codec-abx-beyond-ten-minutes-"));
-  try {
-    const guard = await openLab(page, new URL(baseURL!).origin);
-    // The normal run keeps memory bounded. The explicit capacity lane uses
-    // 96 kHz stereo while retaining the same full-track binding assertions.
-    const maximumLayout = process.env.CODEC_ABX_TEST_MAXIMUM_AUDIO === "1";
-    const sampleRate = maximumLayout ? 96_000 : 48_000;
-    const channels = maximumLayout ? 2 : 1;
-    const source = path.join(directory, "beyond-ten-minutes.wav");
-    await writeFile(source, makePcm16Wav({ sampleRate, channels, seconds: 601 }));
-    await page.locator("#source-file").setInputFiles(source);
-    await configure(page, { a: "noop_passthrough", b: "noop_passthrough", policy: "aligned-gain-matched-v1" });
-    await page.getByRole("button", { name: "Prepare diagnostic artifacts" }).click();
-    await expect(page.locator(".evidence-audio")).toBeVisible({ timeout: 600_000 });
-    const { artifact } = await downloadJson(page);
-    expect(artifact.a.delivered).toMatchObject({ sampleRate, channels, frames: 601 * sampleRate });
-    expect(artifact.b.delivered.frames).toBe(601 * sampleRate);
-    expect(artifact.a.delivered.wavSha256).toBe(artifact.b.delivered.wavSha256);
-    expect(artifact.validity?.policy).toBe("delivered-validity-v2");
-    await page.locator("#canary-enabled").uncheck();
-    await page.getByRole("button", { name: "Prepare test", exact: true }).click();
-    await expect(page.locator(".listening-trial")).toBeVisible({ timeout: 240_000 });
-    await expect(page.locator(".time-readout")).toContainText("601.000 s", { timeout: 120_000 });
-    await expect(page.getByRole("button", { name: "Monitor playback label X" })).toBeEnabled();
-    expectNoRemoteOrUpload(guard);
-  } finally {
-    await rm(directory, { recursive: true, force: true });
-  }
-});

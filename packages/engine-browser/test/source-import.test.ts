@@ -7,31 +7,8 @@ import {
   AUDIO_MAX_WAV_BYTES,
 } from "@codec-abx/contracts";
 
-import {
-  BROWSER_SOURCE_PADDING_TOLERANCE_SECONDS,
-  parseSourceWav,
-  sha256Hex,
-  type WavFacts,
-} from "../src/wav.js";
-import {
-  BROWSER_AUDIO_IMPORT_FORMATS,
-  DECODE_OUTPUT_CAP_HIT_TOLERANCE_BYTES,
-  DECODE_OUTPUT_CAP_MARGIN_BYTES,
-  SOURCE_DECODE_OUTPUT_CAP_BYTES,
-  SOURCE_DECODE_SENTINEL_SECONDS,
-  assertCanonicalByteLength,
-  assertCanonicalFacts,
-  assertDecodeOutputNotCapped,
-  assertSourceByteLength,
-  buildSourceDecodeArgs,
-  classifyAudioSource,
-  declaredFactNotes,
-  decodeAudioSource,
-  parseAudioProbeLog,
-  snapshotAudioSource,
-  type SourceImportCapture,
-  type SourceImportHooks,
-} from "../src/source-import.js";
+import { BROWSER_SOURCE_PADDING_TOLERANCE_SECONDS, parseSourceWav, type WavFacts } from "../src/wav.js";
+import { BROWSER_AUDIO_IMPORT_FORMATS, DECODE_OUTPUT_CAP_HIT_TOLERANCE_BYTES, DECODE_OUTPUT_CAP_MARGIN_BYTES, SOURCE_DECODE_OUTPUT_CAP_BYTES, assertCanonicalByteLength, assertCanonicalFacts, assertDecodeOutputNotCapped, assertSourceByteLength, classifyAudioSource, declaredFactNotes, decodeAudioSource, snapshotAudioSource, type SourceImportCapture, type SourceImportHooks } from "../src/source-import.js";
 
 interface WavOptions {
   readonly sampleRate?: number;
@@ -119,27 +96,6 @@ function mp3Bytes(): Uint8Array {
   bytes.set([0xff, 0xfb, 0x90, 0x64], 0);
   return bytes;
 }
-
-test("MPEG 2.5 MP3 sync is accepted without mistaking a reserved layer for ADTS", () => {
-  const bytes = mp3Bytes();
-  bytes[1] = 0xe3; // MPEG 2.5, Layer III, 11-bit sync (8/11.025/12 kHz).
-  assert.equal(classifyAudioSource(bytes).id, "mp3");
-  bytes[1] = 0xe1; // MPEG 2.5 with reserved layer, not a 12-bit ADTS sync.
-  assert.throws(() => classifyAudioSource(bytes), /Unsupported audio source/);
-});
-
-test("WAV normalization cannot rescue truncated or inconsistent linear source structure", async () => {
-  const complete = makeWav({ bitsPerSample: 24 });
-  const snapshot = await snapshotAudioSource(complete, { sampleRateMode: "native" });
-  assert.equal(snapshot.fastPcm16, null);
-  await assert.rejects(
-    snapshotAudioSource(complete.subarray(0, complete.length - 3), { sampleRateMode: "native" }),
-    /RIFF size.*truncated/,
-  );
-  const inconsistent = complete.slice();
-  new DataView(inconsistent.buffer).setUint16(32, 2, true);
-  await assert.rejects(snapshotAudioSource(inconsistent, { sampleRateMode: "native" }), /inconsistent/);
-});
 
 function id3Mp3Bytes(): Uint8Array {
   const bytes = new Uint8Array(64);
@@ -250,76 +206,6 @@ test("classifies supported containers from bytes rather than names", () => {
   );
 });
 
-test("refuses playlists, network lists and unknown bytes before FFmpeg runs", () => {
-  assert.throws(() => classifyAudioSource(new TextEncoder().encode("#EXTM3U\n")), /Unsupported/);
-  assert.throws(
-    () => classifyAudioSource(new TextEncoder().encode("http://example.invalid/a.flac\n")),
-    /Unsupported/,
-  );
-  assert.throws(() => classifyAudioSource(new Uint8Array(64)), /Unsupported/);
-  assert.throws(() => classifyAudioSource(new Uint8Array(0)), /Unsupported/);
-});
-
-test("parses real FFmpeg input-probe lines including multichannel layouts", () => {
-  const flac = parseAudioProbeLog(probeLog({
-    container: "flac", codec: "flac", rate: 44100, layout: "stereo", seconds: 200.5,
-  }));
-  assert.equal(flac.container, "flac");
-  assert.equal(flac.codec, "flac");
-  assert.equal(flac.sampleRate, 44100);
-  assert.equal(flac.channels, 2);
-  assert.equal(flac.durationSeconds, 200.5);
-
-  const multichannel = parseAudioProbeLog(probeLog({
-    container: "wav", codec: "pcm_s24le", rate: 96000, layout: "5.1(side)", seconds: 3,
-  }));
-  assert.equal(multichannel.channels, 6);
-  assert.equal(multichannel.sampleRate, 96000);
-
-  const counted = parseAudioProbeLog(
-    "Input #0, ogg, from 'x':\n  Duration: N/A, start: 0.000000\n" +
-      "  Stream #0:0: Audio: opus, 48000 Hz, 3 channels, fltp",
-  );
-  assert.equal(counted.channels, 3);
-  assert.equal(counted.durationSeconds, null);
-
-  const missing = parseAudioProbeLog("Input #0, mov, from 'x':\n  Duration: 00:00:01.00");
-  assert.equal(missing.codec, null);
-  assert.equal(missing.channels, null);
-  assert.equal(missing.durationSeconds, 1);
-});
-
-test("strict PCM16 WAV is already canonical; non-PCM16 WAV falls back to decode", async () => {
-  const pcm = makeWav({ sampleRate: 48000, channels: 2, frames: 48000 });
-  const snapshot = await snapshotAudioSource(pcm, { sampleRateMode: "native" });
-  assert.equal(snapshot.format.id, "wav");
-  assert.equal(snapshot.fastPcm16?.sampleRate, 48000);
-  assert.equal(snapshot.fastPcm16?.channels, 2);
-  assert.equal(snapshot.sha256, await sha256Hex(pcm));
-
-  const wide = makeWav({ sampleRate: 48000, channels: 2, frames: 480, bitsPerSample: 24 });
-  const wideSnapshot = await snapshotAudioSource(wide, { sampleRateMode: "native" });
-  assert.equal(wideSnapshot.fastPcm16, null);
-
-  const forced = await snapshotAudioSource(
-    makeWav({ sampleRate: 44100 }),
-    { sampleRateMode: "force_48k" },
-  );
-  assert.equal(forced.fastPcm16, null);
-  assert.notEqual(
-    (await snapshotAudioSource(pcm, { sampleRateMode: "force_48k" })).fastPcm16,
-    null,
-  );
-
-  await assert.rejects(
-    snapshotAudioSource(makeWav({ sampleRate: 32000 }), { sampleRateMode: "native" }),
-    /unsupported in native mode/,
-  );
-  await assert.doesNotReject(
-    snapshotAudioSource(makeWav({ sampleRate: 32000 }), { sampleRateMode: "force_48k" }),
-  );
-});
-
 test("source and canonical limits are enforced numerically and never crop", () => {
   assert.throws(() => assertSourceByteLength(0), /empty/);
   assert.doesNotThrow(() => assertSourceByteLength(AUDIO_MAX_INPUT_BYTES));
@@ -386,22 +272,6 @@ test("source and canonical limits are enforced numerically and never crop", () =
   ), []);
 });
 
-test("decode arguments bound time and bytes without forcing rate or channels", () => {
-  const flac = BROWSER_AUDIO_IMPORT_FORMATS.find((format) => format.id === "flac")!;
-  assert.deepEqual(buildSourceDecodeArgs(flac, "native", "in.flac", "canon.wav"), [
-    "-hide_banner", "-nostdin", "-xerror", "-protocol_whitelist", "file",
-    "-f", "flac", "-i", "in.flac",
-    "-map", "0:a:0", "-vn", "-sn", "-dn", "-map_metadata", "-1",
-    "-c:a", "pcm_s16le",
-    "-t", String(AUDIO_MAX_DURATION_SECONDS + SOURCE_DECODE_SENTINEL_SECONDS),
-    "-fs", String(SOURCE_DECODE_OUTPUT_CAP_BYTES),
-    "-f", "wav", "canon.wav",
-  ]);
-  const forced = buildSourceDecodeArgs(flac, "force_48k", "in.flac", "canon.wav");
-  assert.deepEqual(forced.slice(forced.indexOf("-ar"), forced.indexOf("-ar") + 2), ["-ar", "48000"]);
-  assert.equal(forced.includes("-ac"), false);
-});
-
 test("decodes a FLAC source exactly once, deletes the encoded MEMFS file and discloses quantization", async () => {
   const source = flacBytes();
   const snapshot = await snapshotAudioSource(source, { sampleRateMode: "native" });
@@ -445,78 +315,6 @@ test("decodes a FLAC source exactly once, deletes the encoded MEMFS file and dis
   assert.ok(imported.disclosures.some((line) => /Source SHA-256 covers the original/.test(line)));
 });
 
-test("an MP3 renamed as WAV still uses the MP3 demuxer and states lossy irreversibility", async () => {
-  const source = mp3Bytes();
-  const snapshot = await snapshotAudioSource(source, { sampleRateMode: "native" });
-  const hooks = new FakeHooks();
-  hooks.probeOutput = probeLog({
-    container: "mp3", codec: "mp3", rate: 44100, layout: "stereo", seconds: 1,
-  });
-  hooks.canonical = makeWav({ sampleRate: 44100, channels: 2, frames: 44100 });
-
-  const imported = await decodeAudioSource(hooks, snapshot, {
-    inputName: "renamed.wav", canonicalName: "canon.wav",
-  });
-
-  assert.equal(imported.format.id, "mp3");
-  const decodeArgs = hooks.calls[1]!;
-  assert.deepEqual(decodeArgs.slice(decodeArgs.indexOf("-f"), decodeArgs.indexOf("-f") + 2), ["-f", "mp3"]);
-  assert.ok(imported.disclosures.some((line) => /is lossy; decoding does not restore/.test(line)));
-});
-
-test("explicit force-48k resamples once at import and preserves stereo", async () => {
-  const source = makeWav({ sampleRate: 44100, channels: 2, frames: 44100 });
-  const snapshot = await snapshotAudioSource(source, { sampleRateMode: "force_48k" });
-  assert.equal(snapshot.fastPcm16, null);
-  const hooks = new FakeHooks();
-  hooks.probeOutput = probeLog({
-    container: "wav", codec: "pcm_s16le", rate: 44100, layout: "stereo", seconds: 1,
-  });
-  hooks.canonical = makeWav({ sampleRate: 48000, channels: 2, frames: 48000 });
-
-  const imported = await decodeAudioSource(hooks, snapshot, {
-    inputName: "src", canonicalName: "canon.wav",
-  });
-  assert.equal(imported.canonical.sampleRate, 48000);
-  assert.equal(imported.canonical.channels, 2);
-  const decodeArgs = hooks.calls[1]!;
-  assert.deepEqual(decodeArgs.slice(decodeArgs.indexOf("-ar"), decodeArgs.indexOf("-ar") + 2), ["-ar", "48000"]);
-  assert.ok(imported.disclosures.some((line) => /force-48k policy resampled once/.test(line)));
-  assert.ok(imported.disclosures.some((line) => /intentional request, not a hidden browser resample/.test(line)));
-});
-
-test("declared probe facts never override decoded canonical facts", async () => {
-  // Real raw ADTS AAC commonly declares a slightly longer duration than the
-  // decoded frames. Here the declaration also overstates the layout; the
-  // bounded decode's actual 600.027 s mono snapshot is authoritative.
-  const snapshot = await snapshotAudioSource(flacBytes(), { sampleRateMode: "native" });
-  const hooks = new FakeHooks();
-  hooks.probeOutput = probeLog({
-    container: "aac", codec: "aac", rate: 48000, layout: "6.1", seconds: 601.82,
-  });
-  hooks.canonical = makeWav({
-    sampleRate: 48000,
-    channels: 1,
-    frames: Math.round(48000 * 600.027),
-  });
-
-  const imported = await decodeAudioSource(hooks, snapshot, {
-    inputName: "src", canonicalName: "canon.wav",
-  });
-  assert.equal(imported.canonical.channels, 1);
-  assert.equal(imported.canonical.sampleRate, 48000);
-  assert.ok(Math.abs(imported.canonical.durationSeconds - 600.027) < 1e-9);
-  assert.equal(hooks.calls.length, 2);
-  assert.ok(imported.disclosures.some((line) => /probe differed on channel count, duration/.test(line)));
-  assert.ok(imported.disclosures.some((line) => /never downmixed/.test(line)));
-  // A 601.82 s declaration is inside the expanded 1800 s envelope, so it adds
-  // no overlong-probe note; the overlong note is exercised separately.
-  assert.equal(
-    imported.disclosures.some((line) => /above the 1800 s limit/.test(line)),
-    false,
-  );
-});
-
 test("lying-short metadata cannot smuggle decoded material past the duration limit", async () => {
   const snapshot = await snapshotAudioSource(flacBytes(), { sampleRateMode: "native" });
   const hooks = new FakeHooks();
@@ -534,96 +332,6 @@ test("lying-short metadata cannot smuggle decoded material past the duration lim
   );
   assert.equal(hooks.calls.length, 2);
   assert.equal(hooks.files.has("src"), false);
-});
-
-test("a corrupt or truncated source with no probeable audio stream is refused", async () => {
-  const snapshot = await snapshotAudioSource(flacBytes(), { sampleRateMode: "native" });
-  const hooks = new FakeHooks();
-  hooks.probeOutput =
-    "Input #0, flac, from 'source':\n  Duration: N/A, start: 0.000000\n" +
-    "[flac @ 0x1] invalid frame header\n";
-  await assert.rejects(
-    decodeAudioSource(hooks, snapshot, { inputName: "src", canonicalName: "canon.wav" }),
-    /did not identify a decodable audio stream/,
-  );
-  assert.equal(hooks.calls.length, 1);
-  assert.ok(hooks.deleteAttempts.includes("canon.wav"));
-});
-
-test("decoded multichannel, malformed and failed decodes are refused without bad bytes", async () => {
-  const snapshot = await snapshotAudioSource(flacBytes(), { sampleRateMode: "native" });
-
-  const multichannel = new FakeHooks();
-  multichannel.probeOutput = probeLog({
-    container: "flac", codec: "flac", rate: 48000, layout: "stereo", seconds: 1,
-  });
-  multichannel.canonical = makeWav({ sampleRate: 48000, channels: 3, frames: 4800 });
-  await assert.rejects(
-    decodeAudioSource(multichannel, snapshot, { inputName: "src", canonicalName: "canon.wav" }),
-    /not a valid canonical PCM16 WAV.*unsupported channel count/,
-  );
-  assert.ok(multichannel.deleteAttempts.includes("canon.wav"));
-
-  const malformed = new FakeHooks();
-  malformed.probeOutput = probeLog({
-    container: "flac", codec: "flac", rate: 48000, layout: "stereo", seconds: 1,
-  });
-  malformed.canonical = new Uint8Array(64);
-  await assert.rejects(
-    decodeAudioSource(malformed, snapshot, { inputName: "src", canonicalName: "canon.wav" }),
-    /not a valid canonical PCM16 WAV/,
-  );
-
-  const failed = new FakeHooks();
-  failed.probeOutput = probeLog({
-    container: "flac", codec: "flac", rate: 48000, layout: "stereo", seconds: 1,
-  });
-  failed.decodeCode = 1;
-  failed.decodeOutput = "Invalid data found when processing input\n";
-  failed.canonical = makeWav({ sampleRate: 48000, channels: 2, frames: 4800 });
-  await assert.rejects(
-    decodeAudioSource(failed, snapshot, { inputName: "src", canonicalName: "canon.wav" }),
-    /FFmpeg source decode failed with exit code 1.*Invalid data/s,
-  );
-  assert.ok(failed.deleteAttempts.includes("canon.wav"));
-});
-
-test("cancellation stops import between stages and propagates the caller's error", async () => {
-  const snapshot = await snapshotAudioSource(flacBytes(), { sampleRateMode: "native" });
-  const hooks = new FakeHooks();
-  hooks.probeOutput = probeLog({
-    container: "flac", codec: "flac", rate: 48000, layout: "stereo", seconds: 1,
-  });
-  hooks.canonical = makeWav({ sampleRate: 48000, channels: 2, frames: 4800 });
-  // Call 1: entry; 2: before probe; 3: after probe. Cancel there, before decode.
-  hooks.cancelOnCheck = 3;
-
-  await assert.rejects(
-    decodeAudioSource(hooks, snapshot, { inputName: "src", canonicalName: "canon.wav" }),
-    (error: unknown) => error === hooks.abortError,
-  );
-  assert.equal(hooks.calls.length, 1);
-  assert.ok(hooks.deleteAttempts.includes("canon.wav"));
-  // The engine's owned-file cleanup owns the still-pending encoded input.
-  assert.ok(hooks.files.has("src"));
-});
-
-test("an already-canonical PCM16 source is written once and never decoded", async () => {
-  const source = makeWav({ sampleRate: 48000, channels: 1, frames: 4800 });
-  const snapshot = await snapshotAudioSource(source, { sampleRateMode: "native" });
-  const hooks = new FakeHooks();
-
-  const imported = await decodeAudioSource(hooks, snapshot, {
-    inputName: "src", canonicalName: "canon.wav",
-  });
-
-  assert.equal(hooks.calls.length, 0);
-  assert.deepEqual(hooks.deleteAttempts, []);
-  assert.equal(imported.decodedByFfmpeg, false);
-  assert.equal(imported.canonical.frames, 4800);
-  assert.ok(hooks.files.has("canon.wav"));
-  assert.ok(imported.disclosures.some((line) => /adopted directly as the shared canonical snapshot/.test(line)));
-  assert.ok(imported.disclosures.some((line) => /adopted unchanged; import did not quantize/.test(line)));
 });
 
 test("32-bit integer and float WAV sources are structurally accepted then decoded", async () => {

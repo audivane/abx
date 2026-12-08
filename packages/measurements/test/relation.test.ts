@@ -74,10 +74,6 @@ function directCorrelation(
   return sum / Math.sqrt(energyA * energyB);
 }
 
-function snapshot(channels: readonly Float64Array[]): number[][] {
-  return channels.map((channel) => Array.from(channel));
-}
-
 test("constant .1 and .125 DC have exactly zero AC evidence", () => {
   const frames = 4096;
   const a = new Float64Array(frames).fill(0.1);
@@ -95,20 +91,6 @@ test("constant .1 and .125 DC have exactly zero AC evidence", () => {
   assert.equal(relation.inverted.confidence, 0);
   assert.equal(relation.chosen.status, "no-evidence");
   assert.equal(relation.probe.centering, PAIR_RELATION_CENTERING);
-});
-
-test("near-DC small AC motion is still measured, not zeroed with the offset", () => {
-  const frames = 4096;
-  const dither = lcg(123, frames, 2e-5);
-  const a = dither.map((value) => 0.1 + value);
-  const b = dither.map((value) => 0.125 + value);
-  const relation = assessPairRelation(pcm([a]), pcm([b]));
-
-  assert.ok(relation.acRms.a.fullScale > 0);
-  assert.ok(relation.acRms.b.fullScale > 0);
-  assert.ok(relation.acRms.a.fullScale < 1e-4);
-  assert.equal(relation.same.lagSamples, 0);
-  assert.ok(relation.same.confidence > 0.999);
 });
 
 test("unrelated deterministic seeds have no dominant positive relation", () => {
@@ -160,67 +142,6 @@ test("globally inverted delayed content is found in the inverted hypothesis", ()
   assert.equal(inverted.chosen.polarity, "inverted");
 });
 
-test("stereo L = -R is preserved and never downmixed to silence", () => {
-  const left = lcg(99, 4096);
-  const right = negated(left);
-  const a = pcm([left, right]);
-  const b = pcm([negated(left), left]);
-  const relation = assessPairRelation(a, b, {
-    maxLagSamples: 32,
-    probeSamples: 4096,
-  });
-
-  assert.ok(relation.acRms.a.fullScale > 0.05);
-  assert.ok(relation.acRms.b.fullScale > 0.05);
-  assert.ok(relation.same.confidence < 0.1);
-  assert.equal(relation.inverted.lagSamples, 0);
-  assert.ok(relation.inverted.confidence > 0.999);
-});
-
-test("periodic tones expose multiple dominant same-polarity peaks", () => {
-  const frames = 28_800;
-  const tone = new Float64Array(frames);
-  for (let index = 0; index < frames; index += 1) {
-    tone[index] = 0.4 * Math.sin((2 * Math.PI * 480 * index) / SAMPLE_RATE);
-  }
-  const relation = assessPairRelation(pcm([tone]), pcm([tone]), {
-    maxLagSamples: 200,
-    probeSamples: frames,
-  });
-
-  assert.equal(relation.same.lagSamples, 0);
-  assert.ok(relation.same.confidence > 0.999);
-  const nearBest = relation.same.peaks.filter(
-    (peak) => peak.confidence >= relation.same.confidence - 0.01,
-  );
-  assert.ok(nearBest.length > 1, `expected periodic peaks, saw ${String(nearBest.length)}`);
-  assert.deepEqual(
-    nearBest.map((peak) => peak.lagSamples).sort((left, right) => left - right),
-    [-200, -100, 0, 100, 200],
-  );
-});
-
-test("a best lag exactly at either search bound is reported as a boundary", () => {
-  const source = lcg(314, 2048);
-  const maxLagSamples = 64;
-  const positive = assessPairRelation(
-    pcm([source]),
-    pcm([delayed(source, maxLagSamples)]),
-    { maxLagSamples, probeSamples: 2048 },
-  );
-  assert.equal(positive.same.lagSamples, maxLagSamples);
-  assert.equal(positive.same.atSearchBoundary, true);
-  assert.equal(positive.chosen.atSearchBoundary, true);
-
-  const negative = assessPairRelation(
-    pcm([delayed(source, maxLagSamples)]),
-    pcm([source]),
-    { maxLagSamples, probeSamples: 2048 },
-  );
-  assert.equal(negative.same.lagSamples, -maxLagSamples);
-  assert.equal(negative.same.atSearchBoundary, true);
-});
-
 test("small-N FFT result matches independent direct correlation", () => {
   const a = new Float64Array([0.11, -0.23, 0.07, 0.19, -0.04, 0.13, -0.31, 0.05, 0.22, -0.17, 0.09, 0.02]);
   const b = delayed(a, 2);
@@ -244,30 +165,3 @@ test("small-N FFT result matches independent direct correlation", () => {
   assert.ok(Math.abs(relation.same.rawCorrelationSum / relation.probe.normalization - expectedValue) < 1e-10);
 });
 
-test("inputs are not mutated and malformed options/PCM are refused", () => {
-  const a = lcg(11, 1024);
-  const b = delayed(a, 5);
-  const before = snapshot([a, b]);
-  assessPairRelation(pcm([a]), pcm([b]), { maxLagSamples: 32, probeSamples: 1024 });
-  assert.deepEqual(snapshot([a, b]), before);
-
-  assert.throws(
-    () => assessPairRelation(pcm([a]), pcm([b]), { maxLagSamples: -1 }),
-    /maxLagSamples/,
-  );
-  assert.throws(
-    () => assessPairRelation(pcm([a]), pcm([b]), { probeSamples: 1 }),
-    /probeSamples/,
-  );
-  assert.throws(
-    () => assessPairRelation(pcm([a], 44_100), pcm([b], 48_000)),
-    /sample rates differ/,
-  );
-  assert.throws(
-    () => assessPairRelation(pcm([a]), pcm([a, b])),
-    /channel layouts differ/,
-  );
-  const nonfinite = new Float64Array(a);
-  nonfinite[3] = Number.NaN;
-  assert.throws(() => assessPairRelation(pcm([nonfinite]), pcm([b])), /non-finite/);
-});

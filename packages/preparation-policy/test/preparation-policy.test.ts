@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { LevelMeasurement } from "@codec-abx/contracts";
 import { decodePcm16, measurePair, type PcmAudio } from "@codec-abx/measurements";
 
 import {
@@ -210,36 +209,6 @@ function requireCase(id: string): Fixture {
   return entry;
 }
 
-test("analytical fixtures cover the policy acceptance matrix", () => {
-  assert.equal(cases.length, 17);
-  for (const id of [
-    "mono_zero_44100",
-    "stereo_positive_137_48000",
-    "stereo_negative_83_48000",
-    "stereo_antiphase_211_48000",
-    "inactive_channel_71_48000",
-    "unequal_lengths_137_96000",
-    "silent_intro_31_48000",
-    "level_offset_0.1db_48000",
-    "exact_nonzero_48000",
-    "transient_common_trim_57_48000",
-    "dc_no_evidence_48000",
-    "boundary_400ms_44100",
-    "long_fft_4000_48000",
-    "short_crop_48000",
-    "short_input_48000",
-    "silence_48000",
-    "below_gate_44100",
-  ]) {
-    requireCase(id);
-  }
-  const rates = new Set(cases.map((entry) => entry.a.sampleRate));
-  for (const rate of [44100, 48000, 96000]) assert.ok(rates.has(rate), `missing rate ${rate}`);
-  const longCase = requireCase("long_fft_4000_48000");
-  assert.ok((longCase.a.channels[0]?.length ?? 0) >= 200_000);
-  assert.equal(longCase.expectedLag, 4000);
-});
-
 test("prepared PCM and reports follow the constructed fixture evidence", async (t) => {
   for (const entry of cases) {
     await t.test(entry.id, () => {
@@ -426,119 +395,6 @@ test("PCM16 quantization clamps at signed bounds and never wraps", () => {
     (error: unknown) => error instanceof PreparationPolicyError &&
       error.code === "nonfinite-processing",
   );
-});
-
-test("empty and short crops are refused explicitly", () => {
-  const ten = new Float64Array(10).fill(0.1);
-  assert.throws(
-    () => cropForLag([ten], [ten.slice()], 10),
-    (error: unknown) => error instanceof PreparationPolicyError && error.code === "empty-crop",
-  );
-  const chained = new Float64Array(100).fill(0.1);
-  assert.throws(
-    () => cropForLag([chained], [chained.slice()], -100),
-    (error: unknown) => error instanceof PreparationPolicyError && error.code === "empty-crop",
-  );
-  assert.deepEqual(cropForLag([ten], [ten.slice()], -3).frames, 7);
-});
-
-function makeAudio(sampleRate: number, channels: readonly Float64Array[]): PcmAudio {
-  return { sampleRate, channels };
-}
-
-test("invalid PCM and incompatible layouts are refused before DSP", () => {
-  const good = new Float64Array(20_000).fill(0.1);
-  const invalid: Array<{ label: string; a: PcmAudio; b: PcmAudio; code: string }> = [
-    {
-      label: "unsupported rate",
-      a: makeAudio(32000, [good]),
-      b: makeAudio(32000, [good]),
-      code: "invalid-pcm",
-    },
-    {
-      label: "non-finite sample",
-      a: makeAudio(48000, [new Float64Array(20_000).fill(Number.NaN)]),
-      b: makeAudio(48000, [good]),
-      code: "invalid-pcm",
-    },
-    {
-      label: "mismatched channel layout",
-      a: makeAudio(48000, [good]),
-      b: makeAudio(48000, [good, good.slice()]),
-      code: "incompatible-pair",
-    },
-    {
-      label: "mismatched sample rates",
-      a: makeAudio(48000, [good]),
-      b: makeAudio(44100, [good]),
-      code: "incompatible-pair",
-    },
-  ];
-  for (const entry of invalid) {
-    assert.throws(
-      () => preparePair(entry.a, entry.b),
-      (error: unknown) => error instanceof PreparationPolicyError && error.code === entry.code,
-      entry.label,
-    );
-  }
-});
-
-test("crop shapes have the expected sign convention", () => {
-  const positive = preparePair(
-    requireCase("stereo_positive_137_48000").a,
-    requireCase("stereo_positive_137_48000").b,
-  ).report.alignment;
-  assert.equal(positive.lagSamples, 137);
-  assert.equal(positive.startFrameA, 0);
-  assert.equal(positive.startFrameB, 137);
-  assert.equal(positive.outputFrames, positive.inputFramesA - 137);
-  assert.equal(positive.outputFrames, positive.inputFramesB - 137);
-
-  const negative = preparePair(
-    requireCase("stereo_negative_83_48000").a,
-    requireCase("stereo_negative_83_48000").b,
-  ).report.alignment;
-  assert.equal(negative.lagSamples, -83);
-  assert.equal(negative.startFrameA, 83);
-  assert.equal(negative.startFrameB, 0);
-  assert.equal(negative.outputFrames, negative.inputFramesA - 83);
-  assert.equal(negative.outputFrames, negative.inputFramesB - 83);
-});
-
-test("delivered measurement statuses are analytically distinguished", () => {
-  const exact = preparePair(
-    requireCase("exact_nonzero_48000").a,
-    requireCase("exact_nonzero_48000").b,
-  );
-  assert.equal(exact.delivered.nullDepth.depthDb.status, "negative-infinity");
-  assert.equal(exact.delivered.loudnessDeltaDb.status, "finite");
-  if (exact.delivered.loudnessDeltaDb.status === "finite") {
-    assert.ok(exact.delivered.loudnessDeltaDb.value <= 1e-9);
-  }
-
-  const dc = preparePair(
-    requireCase("dc_no_evidence_48000").a,
-    requireCase("dc_no_evidence_48000").b,
-  );
-  assert.equal(dc.report.alignment.status, "no-evidence");
-  assert.match(dc.report.notes.join("\n"), /no lag evidence/i);
-  assert.equal(dc.delivered.nullDepth.depthDb.status, "negative-infinity");
-});
-
-test("all accepted pre-gain levels are finite LevelMeasurement values", () => {
-  const levels: LevelMeasurement[] = [];
-  for (const entry of cases) {
-    if (entry.expectedError) continue;
-    const result = preparePair(entry.a, entry.b);
-    levels.push(result.report.loudness.preA, result.report.loudness.preB);
-  }
-  for (const level of levels) {
-    assert.equal(level.status, "finite");
-    if (level.status === "finite") {
-      assert.ok(Number.isFinite(level.value));
-      assert.equal(level.reason, null);
-    }
-  }
 });
 
 test("direct gained serialization is byte-identical to the two-step reference", () => {

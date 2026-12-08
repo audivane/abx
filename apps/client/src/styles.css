@@ -1,8 +1,9 @@
 /* Audivane ABX: design tokens, layout and components.
  *
  * Skins share the DSP app's background, panel, line, text and status values
- * (dsp/app/src/styles/tokens.css): Light, Graphite and Midnight. System
- * resolves to Light or Graphite (workspace/ThemeSwitcher.tsx). The accent is
+ * (dsp/app/src/styles/tokens.css): Light, Graphite and Midnight (the default,
+ * the audivane.app dark palette). System resolves to Light or Midnight
+ * (workspace/ThemeSwitcher.tsx). The accent is
  * DSP blue. Text-safe variants (--subtle, --accent-text, --ok-text, --warn-text,
  * --bad-text) and --control borders exist because some shared values are below
  * WCAG AA as small text or as a control boundary; see apps/client/DESIGN.md.
@@ -29,16 +30,17 @@
   --font-sans: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "Audivane Mono Latin", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
-  /* Neutral white, shared with the website and DSP (light skin). */
-  --bg: #ffffff;
-  --panel: #ffffff;
-  --panel-2: #f6f6f7;
+  /* audivane.app light: the site's cool paper and greys, shared with the DSP
+     Light skin. The backdrop and card layers are under "Light surfaces". */
+  --bg: #f3f5f8;
+  --panel: #ebeef2;
+  --panel-2: rgba(255, 255, 255, 0.3);
   --raised: #ffffff;
   --line: #dcdde1;
   --line-strong: #c4c6cc;
   --fg: #141417;
-  --muted: #55575d;
-  --faint: #7d8088;
+  --muted: #4f535b;
+  --faint: #6b6f78;
   --ok: #17915a;
   --ok-soft: rgba(23, 145, 90, 0.12);
   --warn: #b7791f;
@@ -48,18 +50,24 @@
   --shadow: 0 10px 30px rgba(20, 20, 23, 0.1);
 
   /* DSP blue accent. */
-  --accent: #2563eb;
+  --accent: #1d4fd8;
   --accent-fg: #ffffff;
-  --accent-soft: rgba(37, 99, 235, 0.12);
+  --accent-soft: rgba(29, 79, 216, 0.1);
+
+  /* Cards as on audivane.app: an accent tint (15% in light) over the panel at
+     78%, fading to the panel at 62%, so the backdrop shows through. */
+  --card-fill: linear-gradient(145deg, color-mix(in srgb, var(--accent-soft) 15%, color-mix(in srgb, var(--panel) 78%, transparent)), color-mix(in srgb, var(--panel) 62%, transparent) 48%);
+  --card-edge: inset 0 1px 0 color-mix(in srgb, var(--fg) 6%, transparent), 0 14px 36px rgba(16, 24, 48, 0.1);
+  --card-active: color-mix(in srgb, var(--accent) 42%, var(--line));
 
   /* AA-safe text and control variants. */
-  --subtle: #55575d;
-  --accent-text: #1d4ed8;
+  --subtle: #4f535b;
+  --accent-text: #1d4fd8;
   --ok-text: #0e6c42;
   --warn-text: #85560f;
   --bad-text: #b4262b;
   --control: #7d8088;
-  --focus: #1d4ed8;
+  --focus: #1d4fd8;
 
   --radius: 14px;
   --radius-sm: 9px;
@@ -99,35 +107,44 @@
 }
 
 :root[data-theme="midnight"] {
+  /* audivane.app dark as the site renders it, the same values as the DSP
+     Dark skin. The backdrop and card layers are under "Midnight surfaces". */
   color-scheme: dark;
-  --bg: #0b1020;
-  --panel: #10172a;
-  --panel-2: #151e35;
-  --raised: #1a2440;
-  --line: #222d4a;
-  --line-strong: #33415f;
-  --fg: #dce4f5;
-  --muted: #8b98b8;
-  --faint: #5f6c8c;
-  --ok: #3ccf8e;
-  --ok-soft: rgba(60, 207, 142, 0.14);
-  --warn: #f0b24a;
-  --warn-soft: rgba(240, 178, 74, 0.15);
-  --bad: #ff5c62;
-  --bad-soft: rgba(255, 92, 98, 0.14);
-  --shadow: 0 14px 40px rgba(0, 0, 0, 0.45);
+  --bg: #101011;
+  --panel: #171719;
+  --panel-2: rgba(210, 220, 240, 0.05);
+  --raised: #202024;
+  --line: #28282b;
+  --line-strong: #3b3b40;
+  --fg: #f2efe8;
+  --muted: #bab6ad;
+  --faint: #848077;
+  --ok: #4cc38a;
+  --ok-soft: rgba(76, 195, 138, 0.14);
+  --warn: #e9b04f;
+  --warn-soft: rgba(233, 176, 79, 0.14);
+  --bad: #ff6b6b;
+  --bad-soft: rgba(255, 107, 107, 0.14);
+  --shadow: 0 14px 36px rgba(0, 0, 0, 0.4);
 
-  --accent: #4d8dff;
-  --accent-fg: #ffffff;
-  --accent-soft: rgba(77, 141, 255, 0.16);
+  --accent: #5698ff;
+  --accent-fg: #0c1018;
+  --accent-soft: rgba(86, 152, 255, 0.14);
 
-  --subtle: #8b98b8;
-  --accent-text: #6b9fff;
-  --ok-text: #3ccf8e;
-  --warn-text: #f0b24a;
-  --bad-text: #ff7378;
-  --control: #66749a;
-  --focus: #6b9fff;
+  --subtle: #aaa69d;
+  --accent-text: #74aaff;
+  --ok-text: #4cc38a;
+  --warn-text: #e9b04f;
+  --bad-text: #ff8585;
+  --control: #7d7972;
+  --focus: #74aaff;
+
+  --chrome: #101011;
+  /* Cards as on audivane.app: a 45% accent tint over the panel at 78%,
+     fading to the panel at 62%, so the backdrop shows through. */
+  --card-fill: linear-gradient(145deg, color-mix(in srgb, var(--accent-soft) 45%, color-mix(in srgb, var(--panel) 78%, transparent)), color-mix(in srgb, var(--panel) 62%, transparent) 48%);
+  --card-edge: inset 0 1px 0 color-mix(in srgb, var(--fg) 6%, transparent), 0 14px 36px rgba(0, 0, 0, 0.12);
+  --card-active: color-mix(in srgb, var(--accent) 42%, var(--line));
 }
 
 /* Base */
@@ -558,7 +575,7 @@ fieldset {
  *   - sets `data-site-shell` on <html>: ABX hides its own theme control and
  *     follows the site's switch (see workspace/ThemeSwitcher.tsx: the site
  *     writes localStorage["audivane.theme"] and dispatches
- *     `audivane:theme` with detail "light" | "graphite" | "system");
+ *     `audivane:theme` with detail "light" | "midnight" | "system");
  *   - may set `--site-shell-h` on <html> to its header's height, so the app
  *     fills the rest of the viewport instead of overflowing by that much;
  *   - sets `--site-shell-max` (its container width) and `--site-shell-gutter`
@@ -612,8 +629,21 @@ fieldset {
   fill: currentColor;
 }
 
-.brand-product {
-  color: var(--accent-text);
+/* "Audivane ABX" outlined from Newsreader, sized to the site header's 20px
+   brand; "ABX" takes the accent. */
+.brand-name {
+  display: inline-flex;
+}
+
+.brand-name svg {
+  display: block;
+  height: 14.5px;
+  width: auto;
+  fill: currentColor;
+}
+
+.brand-name .brand-product {
+  fill: var(--accent-text);
 }
 
 .stepper ol {
@@ -2755,4 +2785,63 @@ html[data-site-shell] .topbar .stepper {
     transition: none !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* Light surfaces: audivane.app's light look. The site's dot grid and channel
+   tints (the warm one kept faint) behind the page, and see-through cards. */
+:root[data-theme="light"] body {
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(ellipse 75% 42% at 18% 28%, color-mix(in srgb, #1d4fd8 5%, transparent), transparent 68%),
+    radial-gradient(ellipse 65% 38% at 86% 62%, color-mix(in srgb, #d9622b 1.5%, transparent), transparent 66%),
+    radial-gradient(ellipse 70% 45% at 50% 95%, color-mix(in srgb, #1d4fd8 4.5%, transparent), transparent 70%),
+    radial-gradient(color-mix(in srgb, var(--fg) 4.5%, transparent) 0.6px, transparent 0.6px);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 5px 5px;
+  background-attachment: fixed;
+}
+:root[data-theme="light"]:not([data-site-shell]) .topbar {
+  background: color-mix(in srgb, var(--bg) 92%, transparent);
+}
+:root[data-theme="light"][data-site-shell] .topbar {
+  background: transparent;
+}
+:root[data-theme="light"] :is(.card, .session-details .facts) {
+  background: var(--card-fill);
+  box-shadow: var(--card-edge);
+}
+:root[data-theme="light"] .card:focus-within {
+  border-color: var(--card-active);
+}
+:root[data-theme="light"] .tile {
+  background: var(--card-fill);
+}
+
+/* Midnight surfaces: audivane.app's dark look. The site's dot grid and
+   channel tints behind the page, darker chrome like the site header, and
+   cards with the accent-tinted gradient and top highlight. */
+:root[data-theme="midnight"] body {
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(ellipse 75% 42% at 18% 28%, color-mix(in srgb, #5698ff 7%, transparent), transparent 68%),
+    radial-gradient(ellipse 65% 38% at 86% 62%, color-mix(in srgb, #ef8f55 5.5%, transparent), transparent 66%),
+    radial-gradient(ellipse 70% 45% at 50% 95%, color-mix(in srgb, #5698ff 6%, transparent), transparent 70%),
+    radial-gradient(color-mix(in srgb, var(--fg) 4.5%, transparent) 0.6px, transparent 0.6px);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 5px 5px;
+  background-attachment: fixed;
+}
+:root[data-theme="midnight"]:not([data-site-shell]) .topbar {
+  background: color-mix(in srgb, var(--chrome) 92%, transparent);
+}
+:root[data-theme="midnight"][data-site-shell] .topbar {
+  background: transparent;
+}
+:root[data-theme="midnight"] :is(.card, .session-details .facts) {
+  background: var(--card-fill);
+  box-shadow: var(--card-edge);
+}
+:root[data-theme="midnight"] .card:focus-within {
+  border-color: var(--card-active);
+}
+:root[data-theme="midnight"] .tile {
+  background: var(--card-fill);
 }

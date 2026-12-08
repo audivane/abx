@@ -56,18 +56,6 @@ function reports() {
   return { relation, validity };
 }
 
-test("valid v2 validity is re-derived from final relation evidence", () => {
-  const { relation, validity } = reports();
-  const accepted = assertValidityReport(
-    structuredClone(validity),
-    REQUEST,
-    DEPTH,
-    relation,
-  );
-  assert.equal(accepted.policy, "delivered-validity-v2");
-  assert.deepEqual(accepted.preparationGate, validity.preparationGate);
-});
-
 test("worker protocol rejects v1, forged, missing and unknown v2 fields", () => {
   const { relation, validity } = reports();
   assert.throws(

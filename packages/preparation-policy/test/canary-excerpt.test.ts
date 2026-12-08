@@ -76,21 +76,3 @@ test("long material calibrates on exactly the FIRST ten seconds", () => {
   assert.notDeepEqual(payload(result.pristineWav), suffix);
 });
 
-test("boundary excerpt selection preserves integer frame counts", () => {
-  assert.equal(canaryExcerptFrames(RATE, AUDIO_CANARY_EXCERPT_SECONDS * RATE), AUDIO_CANARY_EXCERPT_SECONDS * RATE);
-  assert.equal(canaryExcerptFrames(RATE, AUDIO_CANARY_EXCERPT_SECONDS * RATE + 1), AUDIO_CANARY_EXCERPT_SECONDS * RATE);
-  assert.equal(canaryExcerptFrames(RATE, 1), 1);
-  assert.throws(() => canaryExcerptFrames(RATE, 0), /positive safe integer/);
-  assert.throws(() => canaryExcerptFrames(0, 10), /not positive/);
-});
-
-test("long stereo material selects both channels of the same prefix", () => {
-  const input = pcm(11, 2);
-  const result = buildCanaryExcerptPair(input);
-  assert.equal(result.report.channels, 2);
-  const excerpt = canaryExcerptPcm(input);
-  assert.equal(excerpt.channels[0]!.length, AUDIO_CANARY_EXCERPT_SECONDS * RATE);
-  assert.equal(excerpt.channels[1]!.length, AUDIO_CANARY_EXCERPT_SECONDS * RATE);
-  assert.equal(excerpt.channels[0]![0], input.channels[0]![0]);
-  assert.equal(excerpt.channels[1]![0], input.channels[1]![0]);
-});

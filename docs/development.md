@@ -1,114 +1,60 @@
 # Development
 
-Use Node 24 (tested), or Node >=22.12. Install dependencies with `npm ci`.
+Requires Node.js 22.12 or newer (tested on Node.js 24). Install dependencies with `npm ci`.
 
-## Browser
+## Running the client
 
 ```bash
 npm ci
 npm run dev
 ```
 
-Open <http://127.0.0.1:5173>. Processing stays local in this tab. Build the
-optional LC3 and LDAC modules with `tools/build_codec_wasm.sh` before starting
-the client. That script downloads emsdk on first use and records the compiler
-version. Missing or invalid modules leave those codecs unavailable.
+Open <http://127.0.0.1:5173>. All audio processing stays local in the browser tab. To include the optional LC3 and LDAC codecs, run `tools/build_codec_wasm.sh` before starting the client. That script downloads emsdk 6.0.13 on first run and records the compiler version; if those modules are absent or invalid, LC3 and LDAC remain unavailable.
 
-`npm run build:client` writes the production client to `apps/client/dist`.
-`npm run build:website-demo` builds the bundle served at
-<https://audivane.app/abx/>, including its source offer. Public web
-distribution also needs matching codec source and license materials; see
-[browser materials](browser-materials.md) and
-[licenses](distribution-licenses.md).
+`npm run build:client` outputs the production client to `apps/client/dist`. `npm run build:website-demo` builds the release bundle served at <https://audivane.app/abx/>, including its corresponding source offer and license notices. Public distribution requires the matching codec source and license materials documented in [browser materials](browser-materials.md) and [distribution licenses](distribution-licenses.md).
 
-`npm run check:fonts` verifies the bundled renamed font subsets against
-`third_party/fonts.json`; see [font licensing](font-licensing.md).
+`npm run check:fonts` checks the bundled font subsets against `third_party/fonts.json` (see [font licensing](font-licensing.md)).
 
-## Checks
+## Commands and checks
 
-Run checks for the changed module and its callers while editing, then one
-integration run when the combined change is ready. Documentation-only edits
-need local-link and diff checks.
+Install Chromium for browser tests with `npx playwright install chromium`.
 
 | Command | Scope |
 | --- | --- |
-| `npm run typecheck` | Strict TypeScript checking |
-| `npm run check:fonts` | Bundled renamed font subsets against `third_party/fonts.json` |
-| `npm run test:unit -- packages/experiment/test/chain.test.ts` | Selected unit file |
-| `npm run test:browser -- --project chromium-dev tests/e2e/ui-codec-chains.spec.ts` | Selected browser acceptance |
-| `npm run build:website-demo` | Built site bundle and checked metadata |
-| `npm run verify:quick` | Typing and unit/tooling checks |
-| `npm run verify:full` | Integrated functional checks and browser profiling |
+| `npm run typecheck` | Strict TypeScript check |
+| `npm run check:fonts` | Verify bundled font subsets against `third_party/fonts.json` |
+| `npm run test:unit -- packages/experiment/test/statistics.test.ts` | Run a single unit test file |
+| `npm run test:browser -- --project chromium-dev tests/e2e/preparation-policy.spec.ts` | Run a single browser test file |
+| `npm run test:tooling` | Run tooling tests under `tools/test/` |
+| `npm run build:website-demo` | Build and check the website bundle and metadata |
+| `npm run verify:quick` | TypeScript check and unit tests |
+| `npm run verify:production` | TypeScript check, production unit selection and production browser checks |
+| `npm run verify:full` | Client build, typecheck, unit tests, browser tests and browser profiling |
 | `npm run profile:browser` | Browser workload and cleanup profiling |
-| `npm run test:audio-output` | Separate live digital capture |
+| `npm run test:audio-output` | Live digital output capture |
 
-Install Chromium with `npx playwright install chromium`.
+Some checks (loudness reference comparisons and browser import fixtures) use a system `ffmpeg` binary as an independent reference. `npm run verify:production` fails if system `ffmpeg` is missing.
 
-Some checks use a system FFmpeg as an independent reference: the
-preparation-policy loudness comparison and the browser import fixtures. The
-production lane (`npm run verify:production`) fails closed when it is missing.
+Run performance profiling serially without competing CPU-heavy jobs. Live digital capture (`npm run test:audio-output`) requires `npm run setup:virtual-audio` first; it manages a private user-mode virtual audio server and verifies digital playback routing rather than physical speakers or headphones.
 
-Do not weaken codec coverage, failure reporting or numerical tolerances to make
-a check pass. Validate scientific behavior using analytical fixtures,
-independent evidence and exact delivered audio; existing passes are not
-correctness authorities. See [methodology](methodology.md).
+## Browser launcher, locks and build reuse
 
-Rerun failing cases first after a bounded fix. Broaden testing when changes,
-failures or unresolved concerns justify it. A build-cache hit is not a test
-pass: requested tests must always execute. Preserve failure artifacts.
+Run browser tests through `npm run test:browser` rather than invoking Playwright directly. The launcher builds client assets, holds an `flock` lock on `build/verification.lock` on Linux until exit, starts ephemeral loopback dev and preview servers, closes them afterward and writes reports into a unique directory under `test-results`.
 
-Performance checks run separately and serially. Stop competing CPU-heavy jobs
-before comparing timings. Profiling validates workload, cancellation, retry,
-release and worker cleanup; there are no universal host timing guarantees.
+Browser worker concurrency is bounded by available CPU and memory: `max(1, min(12, cpus - 2, floor(memory / 2 GiB)))`, capped at 2 under CI. Override it with `CODEC_ABX_BROWSER_WORKERS=4` or Playwright `--workers=1`.
 
-Digital capture needs `npm run setup:virtual-audio` first. It owns a private
-user-mode audio server and verifies digital output, not physical listening.
-
-## Launchers, locks and reports
-
-Use the repository browser launcher. It owns the build, the output lock, server
-cleanup and a run-specific report. Browser runs start their own loopback
-servers on ephemeral ports and close them afterward.
-
-Linux uses `flock` on `build/verification.lock` to protect shared artifacts.
-Owned commands retain the lock until they exit. Browser workers are bounded by
-CPU and memory: two per 2 GiB, twelve at most, and two under CI. Override
-deliberately with `CODEC_ABX_BROWSER_WORKERS=4` or Playwright `--workers=1`.
-
-Reports use unique directories under `test-results`. Retain reports you need
-before cleaning ignored outputs.
-
-## Build reuse
-
-The build graph is assets → client. Fingerprints cover source bytes and
-directory entries, public assets, locks, tool/configuration inputs, platform
-versions and output bytes. Required entry files must exist. Failed or
-interrupted builds cannot publish valid stamps.
-
-Unchanged builds rehash their outputs. Source changes during a build refuse
-publication. Tests and performance results are never cached. Remove
-`build/verification-cache` to force fresh builds. Manual modifications inside
-`node_modules` are outside the supported installation workflow.
-
-Build success, automated functional checks and physical listening are separate
-results. Rebuilt artifacts need evidence bound to their own source identity and
-hashes. See the [release guide](releasing.md).
+The client build copies WASM assets before running Vite and caches outputs by fingerprinting sources, public assets, lockfiles, installed tool manifests, host versions and output bytes. Unchanged builds rehash outputs, source modifications during a build abort publication, and test or profiling results are never cached. Delete `build/verification-cache` to force a clean rebuild.
 
 ## Source map
 
 | Directory | Purpose |
 | --- | --- |
-| `apps/client` | Browser UI |
-| `packages` | Shared audio policy, experiment authority, playback and browser execution |
-| `tools` | Builds, verification and site bundle preparation |
+| `apps/client` | Browser interface |
+| `packages` | Audio contracts, measurements, preparation policy, experiment authority, playback and browser codec adapter |
+| `tools` | Build scripts, browser materials collector, verification runners and website bundle packaging |
 
-The [architecture decision](adr/0001-local-audio-runtime.md) records the local
-processing architecture. Follow the [scientific policy](methodology.md) and use
-the [documentation index](README.md) for current guides.
+See the [local audio runtime decision](adr/0001-local-audio-runtime.md) for architecture notes, [scientific policy](methodology.md) for behavioral rules and the [documentation index](README.md) for all guides.
 
 ## Remote local preview
 
-When exposing a local preview through a trusted reverse proxy, set
-`CODEC_ABX_PREVIEW_ALLOWED_HOSTS` to its comma-separated hostnames before starting
-Vite preview. The default has no extra allowed hosts. Keep private hostnames in
-local environment configuration rather than tracked source.
+To expose `npm run preview:client` behind a trusted reverse proxy, set `CODEC_ABX_PREVIEW_ALLOWED_HOSTS` to a comma-separated list of hostnames before starting Vite preview. By default no extra hosts are allowed; keep private hostnames in local environment settings rather than tracked files.

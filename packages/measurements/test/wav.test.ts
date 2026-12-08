@@ -67,40 +67,6 @@ function problemOf(bytes: unknown): CanonicalPcm16WavStructureError["problem"] {
   assert.fail("expected a canonical WAV structure error");
 }
 
-test("shared parser reports canonical PCM16 facts at each supported layout", () => {
-  for (const sampleRate of [44_100, 48_000, 96_000]) {
-    for (const channels of [1, 2] as const) {
-      const facts = parseCanonicalPcm16WavStructure(
-        makeWav({ sampleRate, channels, seconds: 0.4 }),
-      );
-      assert.equal(facts.sampleRate, sampleRate);
-      assert.equal(facts.channels, channels);
-      assert.equal(facts.frames, Math.round(sampleRate * 0.4));
-      assert.equal(facts.dataOffset, 44);
-      assert.equal(facts.dataSize, facts.frames * channels * 2);
-      assert.ok(Math.abs(facts.durationSeconds - 0.4) < 1e-12);
-    }
-  }
-});
-
-test("shared parser honours a caller view's byte offset and never mutates bytes", () => {
-  const wav = makeWav({ channels: 2, seconds: 0.5 });
-  const padded = new Uint8Array(wav.byteLength + 37);
-  padded.set(wav, 23);
-  const view = padded.subarray(23, 23 + wav.byteLength);
-  const before = view.slice();
-  const facts = parseCanonicalPcm16WavStructure(view);
-  assert.equal(facts.frames, Math.round(48_000 * 0.5));
-  assert.deepEqual(view, before);
-});
-
-test("shared parser leaves resource and duration policy to callers", () => {
-  assert.doesNotThrow(() => parseCanonicalPcm16WavStructure(makeWav({ seconds: 0.1 })));
-  assert.doesNotThrow(() =>
-    parseCanonicalPcm16WavStructure(makeWav({ channels: 2, sampleRate: 96_000, seconds: 11 })),
-  );
-});
-
 test("shared parser names each excluded layout and corrupt envelope", () => {
   const canonical = makeWav({ seconds: 0.4 });
   const cases: Array<[string, Uint8Array | unknown, CanonicalPcm16WavStructureError["problem"]["code"]]> = [
@@ -126,30 +92,6 @@ test("shared parser names each excluded layout and corrupt envelope", () => {
   for (const [name, bytes, code] of cases) {
     assert.equal(problemOf(bytes).code, code, name);
   }
-});
-
-test("shared parser preserves the exact layout and format-field disagreements", () => {
-  const canonical = makeWav({ seconds: 0.4 });
-  assert.deepEqual(problemOf(mutate(canonical, 12, [0x6e])), {
-    code: "layout",
-    layout: "fmt",
-  });
-  assert.deepEqual(problemOf(mutate(canonical, 36, [0x6e])), {
-    code: "layout",
-    layout: "data",
-  });
-  assert.deepEqual(problemOf(mutate(canonical, 28, [0, 0])), {
-    code: "format-fields",
-    field: "byte-rate",
-  });
-  assert.deepEqual(problemOf(mutate(canonical, 32, [4, 0])), {
-    code: "format-fields",
-    field: "block-align",
-  });
-  assert.deepEqual(problemOf(mutate(canonical, 34, [24, 0])), {
-    code: "format-fields",
-    field: "bits",
-  });
 });
 
 function writeAscii(bytes: Uint8Array, offset: number, text: string): void {

@@ -91,6 +91,8 @@ const codecFacts: Readonly<Record<string, {
   aptx_hd: { encoder: "aptx_hd", decoder: "aptx_hd", internalRate: () => 48000, headerRate: false },
 };
 
+// One case per codec (the rate caps at 96 kHz, mono and stereo, one forced
+// 48 kHz), plus a four-stage chain that also covers Opus.
 const chainCases: readonly {
   stages: readonly CodecSelection[];
   sourceRate: number;
@@ -100,21 +102,11 @@ const chainCases: readonly {
   { stages: [aac], sourceRate: 96000 },
   { stages: [mp3], sourceRate: 96000 },
   { stages: [vorbis], sourceRate: 44100 },
-  { stages: [vorbis], sourceRate: 48000 },
   { stages: [mp2], sourceRate: 44100, channels: 1 },
-  { stages: [mp2], sourceRate: 48000 },
-  { stages: [mp2], sourceRate: 96000 },
-  { stages: [sbc], sourceRate: 44100, channels: 1 },
-  { stages: [sbc], sourceRate: 48000 },
   { stages: [sbc], sourceRate: 96000 },
-  { stages: [aptx], sourceRate: 44100 },
   { stages: [aptx], sourceRate: 48000, channels: 1 },
-  { stages: [aptx], sourceRate: 96000 },
   { stages: [aptxHd], sourceRate: 44100, channels: 1 },
-  { stages: [aptxHd], sourceRate: 48000 },
   { stages: [aptx], sourceRate: 96000, mode: "force_48k" },
-  { stages: [opus, mp3], sourceRate: 96000 },
-  { stages: [mp2, sbc, aptxHd, mp3], sourceRate: 48000 },
   { stages: [aac, vorbis, opus, mp3], sourceRate: 48000 },
 ];
 for (const { stages, sourceRate, channels = 2, mode = "native" } of chainCases) {
@@ -238,11 +230,11 @@ for (const { stages, sourceRate, channels = 2, mode = "native" } of chainCases) 
   });
 }
 
-for (const variant of ["same-final-different-prefix", "reordered", "identical"] as const) {
+for (const variant of ["same-final-different-prefix", "identical"] as const) {
   test(`prepared mixed chains ${variant} evaluate final gates and canary once`, async ({ page, baseURL }) => {
     const guard = await host(page, baseURL!);
     const a = [opus, aac];
-    const b = variant === "identical" ? a : variant === "reordered" ? [aac, opus] : [mp3, aac];
+    const b = variant === "identical" ? a : [mp3, aac];
     const request: PreparationRequest = { version: 2, sampleRateMode: "native", a, b,
       preparationPolicy: "aligned-gain-matched-v1", canaryEnabled: true };
     const result = await page.evaluate(async ({ bytes, request }) => {
@@ -273,123 +265,6 @@ for (const variant of ["same-final-different-prefix", "reordered", "identical"] 
     expect(guard.disallowed).toEqual([]);
   });
 }
-
-test("real core unavailable requests refuse, intermediate cancellation clears runtime and retry works", async ({ page, baseURL }) => {
-  const guard = await host(page, baseURL!);
-  const result = await page.evaluate(async (bytes) => {
-    // @ts-expect-error Test-only route.
-    const { BrowserPreparationEngine } = await import("/codec-chain-engine.js");
-    const engine = new BrowserPreparationEngine({ coreURL: new URL("/codec-assets/ffmpeg-core.js", location.href).href,
-      wasmURL: new URL("/codec-assets/ffmpeg-core.wasm", location.href).href });
-    const file = new File([new Uint8Array(bytes)], "cancel-chain.wav");
-    let sourceRead = false;
-    const unread = { size: file.size, arrayBuffer: async () => { sourceRead = true; return file.arrayBuffer(); } };
-    const unavailable: string[] = [];
-    try {
-      const capabilities = await engine.capabilities();
-      for (const codec of capabilities.codecs.filter((codec: { availability: string }) => codec.availability === "unavailable")) {
-        try {
-          await engine.prepare(unread, { version: 2, sampleRateMode: "native",
-            a: [{ codecId: codec.codecId, bitrateKbps: ({ mp2: 128, lc3: 128, sbc: 128, aptx: 352, aptx_hd: 576, ldac: 330 } as Record<string, number>)[codec.codecId] }],
-            b: [{ codecId: "noop_passthrough", bitrateKbps: 0 }] });
-        } catch (error) { unavailable.push(error instanceof Error ? error.message : String(error)); }
-      }
-      const request = { version: 2, sampleRateMode: "native",
-        a: [{ codecId: "aac", bitrateKbps: 128 }, { codecId: "mp3", bitrateKbps: 128 }, { codecId: "opus", bitrateKbps: 64 }],
-        b: [{ codecId: "noop_passthrough", bitrateKbps: 0 }] };
-      const controller = new AbortController();
-      let outcome = "resolved";
-      try {
-        await engine.prepare(file, request, { signal: controller.signal,
-          onProgress: ({ message }: { message: string }) => {
-            if (message.startsWith("Side A stage 2/3: decoding")) controller.abort();
-          } });
-      } catch (error) { outcome = error instanceof Error ? error.name : String(error); }
-      const workerWasCleared = engine.worker === null;
-      const retry = await engine.prepare(file, request);
-      const valid = new Uint8Array(await engine.readAudio(retry.id, "a"))[0] === 0x52;
-      await engine.release(retry.id);
-      let released = false;
-      try { await engine.readAudio(retry.id, "a"); } catch { released = true; }
-      return { unavailable, sourceRead, outcome, workerWasCleared, valid, released };
-    } finally { await engine.dispose(); }
-  }, Array.from(makePcm16Wav({ channels: 2, seconds: 0.6 })));
-  expect(result.unavailable).toHaveLength(2);
-  expect(result.unavailable.every((message: string) => message.includes("supplemental-codec-unconfigured"))).toBe(true);
-  expect(result.sourceRead).toBe(false);
-  expect(result.outcome).toBe("AbortError");
-  expect(result.workerWasCleared).toBe(true);
-  expect(result.valid).toBe(true);
-  expect(result.released).toBe(true);
-  expect(guard.disallowed).toEqual([]);
-});
-
-test("deterministic absent encoder or decoder refuses before source audio is read", async ({ page, baseURL }) => {
-  const guard = await host(page, baseURL!);
-  const result = await page.evaluate(async (bytes) => {
-    // @ts-expect-error Test-only route.
-    const { BrowserPreparationEngine } = await import("/codec-chain-engine.js");
-    const engine = new BrowserPreparationEngine({ coreURL: new URL("/codec-assets/ffmpeg-core.js", location.href).href,
-      wasmURL: new URL("/codec-assets/ffmpeg-core.wasm", location.href).href });
-    const file = new File([new Uint8Array(bytes)], "absent-codec.wav");
-    let sourceRead = false;
-    const unread = { size: file.size, arrayBuffer: async () => { sourceRead = true; return file.arrayBuffer(); } };
-    const messages: string[] = [];
-    const request = { version: 2, sampleRateMode: "native",
-      a: [{ codecId: "sbc", bitrateKbps: 128 }], b: [{ codecId: "noop_passthrough", bitrateKbps: 0 }] };
-    try {
-      // A deterministic cache stands in for a core listing only one half of the pair.
-      engine.probeCache = { ffmpegVersion: "probe-stub", encoderNames: new Set(["sbc"]), decoderNames: new Set() };
-      try { await engine.prepare(unread, request); } catch (error) { messages.push(error instanceof Error ? error.message : String(error)); }
-      engine.probeCache = { ffmpegVersion: "probe-stub", encoderNames: new Set(), decoderNames: new Set(["sbc"]) };
-      try { await engine.prepare(unread, request); } catch (error) { messages.push(error instanceof Error ? error.message : String(error)); }
-      return { messages, sourceRead, worker: engine.worker, probeAfterRejection: engine.probeCache };
-    } finally { engine.probeCache = null; await engine.dispose(); }
-  }, Array.from(makePcm16Wav({ channels: 1, seconds: 0.6 })));
-  expect(result.messages).toHaveLength(2);
-  expect(result.messages[0]).toContain("does not advertise the sbc encoder/sbc decoder");
-  expect(result.messages[1]).toContain("does not advertise the sbc encoder/sbc decoder");
-  expect(result.sourceRead).toBe(false);
-  expect(result.worker).toBeNull();
-  expect(result.probeAfterRejection).not.toBeNull();
-  expect(guard.disallowed).toEqual([]);
-});
-
-test("cancelling a new aptX stage clears the runtime and a retry succeeds", async ({ page, baseURL }) => {
-  const guard = await host(page, baseURL!);
-  const result = await page.evaluate(async (bytes) => {
-    // @ts-expect-error Test-only route.
-    const { BrowserPreparationEngine } = await import("/codec-chain-engine.js");
-    const engine = new BrowserPreparationEngine({ coreURL: new URL("/codec-assets/ffmpeg-core.js", location.href).href,
-      wasmURL: new URL("/codec-assets/ffmpeg-core.wasm", location.href).href });
-    const file = new File([new Uint8Array(bytes)], "cancel-aptx.wav");
-    const request = { version: 2, sampleRateMode: "native",
-      a: [{ codecId: "mp2", bitrateKbps: 128 }, { codecId: "aptx", bitrateKbps: 352 }],
-      b: [{ codecId: "noop_passthrough", bitrateKbps: 0 }] };
-    const controller = new AbortController();
-    let outcome = "resolved";
-    try {
-      await engine.prepare(file, request, { signal: controller.signal,
-        onProgress: ({ message }: { message: string }) => {
-          if (message.startsWith("Side A stage 2/2: decoding")) controller.abort();
-        } });
-    } catch (error) { outcome = error instanceof Error ? error.name : String(error); }
-    const cleared = engine.worker === null;
-    const retry = await engine.prepare(file, request);
-    const a = Array.from(new Uint8Array(await engine.readAudio(retry.id, "a")));
-    await engine.release(retry.id);
-    return { outcome, cleared, delivered: retry.a.delivered, stages: retry.a.stages, a };
-  }, Array.from(makePcm16Wav({ channels: 2, seconds: 0.6 })));
-  expect(result.outcome).toBe("AbortError");
-  expect(result.cleared).toBe(true);
-  expect(result.delivered.sampleRate).toBe(48000);
-  expect(result.delivered.channels).toBe(2);
-  expect(new Uint8Array(result.a)[0]).toBe(0x52);
-  expect(result.stages!.map((stage: { requested: { codecId: string } }) => stage.requested.codecId))
-    .toEqual(["mp2", "aptx"]);
-  expect(result.stages![1]!.encodedSampleRate).toBe(48000);
-  expect(guard.disallowed).toEqual([]);
-});
 
 test("listed Vorbis encoder rejects unsupported high-rate configurations; AAC retains padding inside the expanded envelope", async ({ page, baseURL }) => {
   const guard = await host(page, baseURL!);

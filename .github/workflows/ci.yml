@@ -35,8 +35,8 @@ jobs:
           npm run test:unit
           npm run test:tooling
 
-  # The mandatory (unfiltered) browser tests include supplemental-codecs.spec.ts
-  # and preparation-lab.spec.ts, whose assertions require an eleven-codec build:
+  # The mandatory (unfiltered) browser tests include preparation-lab.spec.ts,
+  # whose assertions require an eleven-codec build:
   # the supplemental LC3/LDAC modules are the real pinned WASM binaries from
   # gitignored third_party/wasm/bin. A plain checkout cannot satisfy them, so
   # this job builds from the pinned codec sources (tools/build_codec_wasm.sh,

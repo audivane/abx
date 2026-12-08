@@ -1,81 +1,40 @@
 # Bundled font licensing
 
-The client uses two type families, all licensed under SIL OFL 1.1,
-separately from Audivane's AGPL-3.0-only code:
+The client self-hosts two font families under SIL Open Font License 1.1, separately from Audivane's AGPL-3.0-only application code:
 
-| Family (CSS name) | Upstream | Files | Notice |
+| CSS family name | Upstream source | Bundled file | Notice files |
 | --- | --- | --- | --- |
 | Geist | Geist 1.9.2 (`geist` package), Latin subset of the variable font, weights 400 to 600 | `apps/client/src/assets/fonts/geist-latin-wght.woff2` | `OFL-Geist.txt`, `apps/client/public/geist-OFL.txt` |
 | Audivane Mono Latin | IBM Plex Mono 500 Latin subset, renamed | `apps/client/src/assets/fonts/ibm-plex-mono-latin-500.woff2` | `OFL.txt`, `apps/client/public/ibm-plex-OFL.txt` |
 
 IBM Plex Sans, Inter and Instrument Serif are no longer bundled.
 
-## Policies
+## Naming and subsetting policy
 
-Geist declares no Reserved Font Name, so it keeps its own names. It ships
-as our own subset of the upstream variable font: the manifest pins the
-package version, the source file and its SHA-256 (`source`, `subset.from`,
-`subset.fromSha256`), the weight axis range, the Unicode ranges and the exact
-fonttools commands (`subset.command`), and the checker verifies the file
-hash, the content fingerprint, the name records and the OFL notice. The same
-file ships on the website.
+Geist declares no Reserved Font Name, so it keeps its upstream name. The bundled file is a Latin subset of the upstream variable font (weights 400 to 600), shared with audivane.app. `third_party/fonts.json` pins the package version (`source`), upstream file path and SHA-256 (`subset.from`, `subset.fromSha256`), weight axis range, Unicode ranges and `fonttools` commands (`subset.command`).
 
-IBM Plex declares the Reserved Font Name "Plex". Its Mono subset uses the
-primary name **Audivane Mono Latin**, including internal
-family, unique, full and PostScript names and CSS aliases. Glyphs, outlines,
-metrics and character coverage are unchanged. Existing asset filenames
-identify their origin and remain stable. These are project derivatives, not
-new IBM releases. Copyright and license fields are unchanged. The wordmark's
-outlined artwork is unaffected. A CSS-only alias such as `IBM Plex Mono`
-would still use the reserved name and leave internal names unchanged, so the
-approach follows the OFL guidance for modified webfont subsets:
-https://openfontlicense.org/webfonts-and-reserved-font-names/
+IBM Plex declares "Plex" as a Reserved Font Name. Because the bundled Mono file is a modified webfont subset, its internal family, unique, full and PostScript name records and CSS family name are renamed to **Audivane Mono Latin**, following the [OFL webfont guidance](https://openfontlicense.org/webfonts-and-reserved-font-names/). Glyphs, outlines, metrics, character coverage, copyright and license records remain unchanged, and the existing asset filename is kept to preserve origin traceability. The outlined wordmark artwork is unaffected.
 
-## Verification
+## Manifest and reproduction
 
-`third_party/fonts.json` records each family's policy (upstream,
-`copyrightHolder`, `reservedFontNames`, the notice file name and, for
-unmodified families, the pinned `@fontsource` package) and, for every file:
-the input, output and content SHA-256 and the family it belongs to.
-`npm run check:fonts` (`tools/check-subset-fonts.mjs`, also part of the unit
-and production lanes) decodes each bundled WOFF2 with no third-party
-dependencies and verifies:
+`third_party/fonts.json` records each family's upstream source (`source` for pinned packages), copyright holder (`copyrightHolder`), Reserved Font Name policy (`reservedFontNames`), notice file and file hashes (`originalSha256`, `sha256`, `contentSha256` and `originalContentSha256`).
 
-- the manifest inventory matches the bundled files exactly (fonts on disk
-  missing from the manifest, manifest entries without a bundled file,
-  duplicate paths and families without files all fail), and the manifest's
-  license, family policies and pinned fonttools version remain intact;
-- the recorded file hashes match the bytes on disk; renamed copies differ
-  from their original and unmodified copies are byte-identical to it;
-- renamed name records name the Audivane Latin family and carry no reserved
-  name, with the IBM copyright (nameID 0), OFL license URL (nameID 14), license
-  text and PostScript records intact; unmodified records carry the upstream
-  copyright and family name and never an Audivane name;
-- every font directory keeps the OFL notice of each family it bundles, and a
-  notice for a family with a Reserved Font Name declares it; and
-- a content fingerprint over every stored table except the name table and the
-  head table's checkSumAdjustment, which the format requires to change with
-  any file edit, matches the manifest's `contentSha256`, which must equal the
-  `originalContentSha256` recorded from the upstream subset, so the glyph
-  and metric data are proven identical to the originals and the evidence is
-  not self-attesting.
+`npm run check:fonts` runs `tools/check-subset-fonts.mjs` to decode every bundled WOFF2 and verify that:
 
-Anyone can reproduce a recorded original fingerprint from the upstream file
-with `node tools/check-subset-fonts.mjs --fingerprint <file>`. To reproduce
-the Geist subset, run the recorded `subset.command` on the pinned upstream
-file with `fonttools[woff]==4.61.1`.
-To reproduce the IBM Plex metadata change, use the original WOFF2 files,
-install `fonttools[woff]==4.61.1` in a Python virtual environment and run
-`tools/rename-subset-fonts.py`; it renames only `ibm-plex-*` files,
-fingerprints the originals, keeps the other manifest entries and then invokes
-`node tools/check-subset-fonts.mjs --update` to record the renamed content
-hashes and verify the result. Both tools read the font directories and the
-rewritten name-record IDs from `tools/check-subset-fonts.mjs`, the shared
-source of truth. Do not run it on renamed outputs. Preserve the OFL notices
-with redistributed fonts and include this modification record in release
-materials.
+- the manifest matches the bundled font files on disk with no missing, extra or duplicate entries, and preserves the license, pinned `fonttools` version and family policy fields (`copyrightHolder`, `reservedFontNames`, `source`, `subset.from`, `subset.fromSha256` and `subset.command`);
+- file hashes match disk bytes, and the renamed font differs from its upstream input while unmodified fonts match theirs;
+- name records follow each family's policy (renamed records use `Audivane Mono Latin` with no reserved name and keep the IBM copyright and OFL license fields; unmodified records retain upstream names);
+- each font directory retains the required OFL notice file; and
+- the content fingerprint over all font tables except `name` and the `head` table's `checkSumAdjustment` matches the manifest's `contentSha256`, and for non-subset families `contentSha256` equals `originalContentSha256` recorded from the upstream subset, confirming unchanged glyph and metric data.
 
-This addresses font naming and notice handling. Codec release gates remain
-documented in `docs/distribution-licenses.md` and `docs/browser-materials.md`;
-generating notices alone does not certify a published build or settle codec
-patent rights.
+Anyone can reproduce a recorded original fingerprint from an upstream WOFF2 file with:
+
+```sh
+node tools/check-subset-fonts.mjs --fingerprint <file>
+```
+
+To reproduce the Geist subset, install `fonttools[woff]==4.61.1` and run the `subset.command` recorded in `third_party/fonts.json` against the pinned upstream file (`subset.from`, verified against `subset.fromSha256`).
+
+To reproduce the IBM Plex Mono metadata rename, start from the original upstream WOFF2 files (never already-renamed files), install `fonttools[woff]==4.61.1` in a Python virtual environment and run `tools/rename-subset-fonts.py`. It renames only `ibm-plex-*` files, fingerprints the originals to record `originalContentSha256`, preserves other manifest entries and runs `node tools/check-subset-fonts.mjs --update` to record `contentSha256` and verify the result.
+
+Keep the OFL notices alongside redistributed font files and include this record in release materials. For codec licenses and source obligations, see [distribution licenses](distribution-licenses.md) and [browser materials](browser-materials.md).

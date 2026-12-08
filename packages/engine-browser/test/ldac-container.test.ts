@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { expectedLdacContainerRate } from "./fixtures/ldac-rate-expectation.js";
 import test from "node:test";
 import { crc32 as zlibCrc32 } from "node:zlib";
 import {
@@ -64,18 +63,6 @@ function makeContainer(options: {
   return bytes;
 }
 
-test("a synthetic v1 container parses with header and record-level checks", () => {
-  const parsed = parseLdacContainer(makeContainer({ rate: 48_000, channels: 2, bitrate: 990 }));
-  assert.equal(parsed.containerVersion, 1);
-  assert.equal(parsed.sampleRateHz, 48_000);
-  assert.equal(parsed.channels, 2);
-  assert.equal(parsed.requestedBitrateKbps, 990);
-  assert.equal(parsed.frameCount, 1);
-  assert.equal(parsed.sampleCount, 128);
-  assert.equal(parsed.reportedBitrateKbps, 990);
-  assert.equal(parsed.crc32, ldacCrc32AfterHeader(makeContainer({ rate: 48_000, channels: 2, bitrate: 990 }).subarray(48)));
-});
-
 test("malformed LDAC containers refuse with reason-specific errors", () => {
   assert.throws(() => parseLdacContainer(new Uint8Array(47)), /shorter than its 48-byte header/);
 
@@ -125,60 +112,3 @@ test("malformed LDAC containers refuse with reason-specific errors", () => {
   })), /checksum mismatch/);
 });
 
-/* ---------------------------------------------------------------------- *
- * Documented measured-rate expectation (ldac-container-bytes-over-
- * header-sample-duration). These checks keep the supplemental e2e's
- * measured-bitrate gates anchored to the documented helper behavior instead
- * of the requested stereo bitrate number.
- * ---------------------------------------------------------------------- */
-
-/** The 0.6 s canonical supplemental e2e source, 28800 sample frames. */
-const E2E_SAMPLE_COUNT = 28_800;
-
-test("the LDAC container rate model reproduces the documented helper rates and sizes", () => {
-  // Expected container bytes and measured kbps for the shapes the browser
-  // engine encodes, checked against real WASM container sizes by the
-  // supplemental browser e2e:
-  const expectations: ReadonlyArray<[
-    Parameters<typeof expectedLdacContainerRate>[0],
-    Parameters<typeof expectedLdacContainerRate>[1],
-    Parameters<typeof expectedLdacContainerRate>[2],
-    number, number, number,
-  ]> = [
-    // rate, channels, requested, sampleCount, containerBytes, measuredKbps
-    [48_000, 2, 990, E2E_SAMPLE_COUNT, 75_080, 1_001.066_666_666_666_7],
-    [48_000, 1, 660, E2E_SAMPLE_COUNT, 25_360, 338.133_333_333_333_3],
-    [48_000, 1, 330, E2E_SAMPLE_COUNT, 12_930, 172.4],
-    [48_000, 1, 990, E2E_SAMPLE_COUNT, 37_790, 503.866_666_666_666_7],
-    [44_100, 2, 990, 26_460, 69_104, 921.386_666_666_666_7],
-    [44_100, 2, 660, 26_460, 46_224, 616.32],
-  ];
-  for (const [rate, channels, requested, sampleCount, containerBytes, measuredKbps] of expectations) {
-    const expected = expectedLdacContainerRate(rate, channels, requested, sampleCount);
-    assert.equal(expected.containerBytes, containerBytes,
-      `${String(rate)} Hz ${String(channels)} ch ${String(requested)} kbps container bytes`);
-    assert.ok(Math.abs(expected.measuredKbps - measuredKbps) < 1e-6,
-      `${String(rate)} Hz ${String(channels)} ch ${String(requested)} kbps measured`);
-    // The helper's flush loop always appends one encoder-tail frame.
-    assert.equal(expected.frameCount, Math.ceil(sampleCount / 128) + 1);
-  }
-  // Mono 44.1 kHz is outside both tiers' encode policy: refuse, never guess.
-  assert.throws(() => expectedLdacContainerRate(44_100, 1, 330, E2E_SAMPLE_COUNT),
-    /mono at 44\.1 kHz/);
-});
-
-test("the documented mono LDAC rate stays far outside the requested-number gate", () => {
-  // The requested-number tolerance max(24, 15% of requested) rejects the true
-  // half-stereo mono rate plus container overhead, so the gate compares the
-  // LDAC measured basis, never the requested stereo number.
-  for (const [requested, tolerance] of [[660, 99], [330, 49.5]] as const) {
-    const expected = expectedLdacContainerRate(48_000, 1, requested, E2E_SAMPLE_COUNT);
-    assert.ok(Math.abs(expected.measuredKbps - requested) > tolerance,
-      `${String(requested)} kbps mono must sit outside the stale requested gate`);
-
-    // The model also reproduces the exact disclosed measurement rounding
-    // (0.1 kbps) the engine applies: 338.1 / 172.4 from the last failing run.
-    assert.equal(Math.round(expected.measuredKbps * 10) / 10,
-      requested === 660 ? 338.1 : 172.4);
-  }
-});

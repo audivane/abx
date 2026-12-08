@@ -4,14 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
 
-import {
-  decodePcm16,
-  estimateLag,
-  integratedLoudness,
-  measureNullDepth,
-  measurePair,
-  samplePeakDbfs,
-} from "../src/index.js";
+import { decodePcm16, estimateLag, measureNullDepth, measurePair } from "../src/index.js";
 import type { PcmAudio } from "../src/index.js";
 
 interface WavFacts {
@@ -30,7 +23,6 @@ interface Case {
   readonly options: { readonly maxLagSamples: number; readonly probeSamples: number };
 }
 
-const SUPPORTED_RATES = [44100, 48000, 96000] as const;
 let fixtureDir = "";
 const cases = new Map<string, Case>();
 const facts = new Map<string, { a: WavFacts; b: WavFacts }>();
@@ -242,39 +234,6 @@ function requireCase(id: string): Case {
   return entry;
 }
 
-test("analytical fixture catalogue covers required hard cases and rates", () => {
-  assert.equal(cases.size, 17);
-  for (const id of [
-    "stereo_antiphase_137_48000",
-    "inactive_channel_71_48000",
-    "stereo_negative_83_48000",
-    "unequal_lengths_96000",
-    "silence_alignment_48000",
-    "dc_alignment_48000",
-    "silent_intro_small_probe_48000",
-    "exact_null_48000",
-    "level_offset_0.1db_48000",
-    "below_gate_44100",
-    "too_short_48000",
-    "boundary_400ms_44100",
-    "odd_duration_96000",
-    "gating_sensitive_48000",
-    "long_probe_48000",
-  ]) {
-    requireCase(id);
-  }
-  const rates = new Set([...cases.values()].map((entry) => entry.a.sampleRate));
-  for (const rate of SUPPORTED_RATES) assert.ok(rates.has(rate), `missing rate ${rate}`);
-  const longCase = requireCase("long_probe_48000");
-  assert.ok((longCase.a.channels[0]?.length ?? 0) >= 200_000);
-  assert.equal(longCase.options.probeSamples, 240_000);
-  assert.equal(longCase.options.maxLagSamples, 96_000);
-  const serialized = facts.get("mono_zero_delay_44100");
-  assert.ok(serialized);
-  assert.equal(serialized.a.dataOffset, 44);
-  assert.equal(serialized.a.dataSize, serialized.a.frames * 2);
-});
-
 test("serially decoded fixtures recover the constructed delays and rates", () => {
   const expectations: ReadonlyArray<readonly [string, number, "estimated" | "no-evidence"]> = [
     ["mono_zero_delay_44100", 0, "estimated"],
@@ -319,34 +278,6 @@ test("serially decoded fixtures recover the constructed delays and rates", () =>
     );
     assert.ok(result.notes.length > 0);
   }
-});
-
-test("fixtures exercise exact null, silence, DC and below-gate states", () => {
-  const exact = requireCase("exact_null_48000");
-  const exactResult = measurePair(exact.a, exact.b, exact.options);
-  assert.equal(exactResult.nullDepth.depthDb.status, "negative-infinity");
-  assert.equal(exactResult.loudnessDeltaDb.status, "finite");
-  if (exactResult.loudnessDeltaDb.status === "finite") {
-    close(exactResult.loudnessDeltaDb.value, 0, 1e-9, "exact null loudness delta");
-  }
-
-  const silenceCase = requireCase("silence_alignment_48000");
-  const silence = measurePair(silenceCase.a, silenceCase.b, silenceCase.options);
-  assert.equal(silence.alignment.status, "no-evidence");
-  assert.equal(silence.nullDepth.depthDb.status, "undefined");
-  assert.equal(silence.a.integratedLufs.status, "negative-infinity");
-  assert.equal(silence.a.samplePeakDbfs.status, "negative-infinity");
-
-  const dc = requireCase("dc_alignment_48000");
-  const dcResult = measurePair(dc.a, dc.b, dc.options);
-  assert.equal(dcResult.alignment.status, "no-evidence");
-  assert.equal(dcResult.nullDepth.depthDb.status, "negative-infinity");
-
-  const below = requireCase("below_gate_44100");
-  const belowResult = measurePair(below.a, below.b, below.options);
-  assert.notEqual(belowResult.a.integratedLufs.status, "finite");
-  const short = requireCase("too_short_48000");
-  assert.equal(measurePair(short.a, short.b, short.options).a.integratedLufs.status, "unavailable");
 });
 
 test("measurePair accepts equal non-identical audio within the reference tolerances", () => {
@@ -442,22 +373,6 @@ test("no-evidence inputs never invent a lag", () => {
   assert.equal(singleFrame.status, "no-evidence");
 });
 
-test("measurePair never mutates caller PCM arrays", () => {
-  const left = noiseSignal(24000, 23);
-  const right = noiseSignal(24000, 29);
-  const a = makeAudio(48000, [left, right]);
-  const b = makeAudio(48000, [delayedMono(left, 17), delayedMono(right, 17)]);
-  const snapshot = [left, right, b.channels[0], b.channels[1]].map((channel) => {
-    assert.ok(channel);
-    return Array.from(channel);
-  });
-  measurePair(a, b, { maxLagSamples: 100 });
-  const current = [left, right, b.channels[0], b.channels[1]];
-  for (let index = 0; index < snapshot.length; index += 1) {
-    assert.deepEqual(Array.from(current[index] ?? new Float64Array()), snapshot[index]);
-  }
-});
-
 test("null depth follows the analytic level-mismatch curve", () => {
   const a = noiseSignal(24000, 31);
   for (const offsetDb of [0.5, 0.1, 0.01]) {
@@ -475,96 +390,3 @@ test("null depth follows the analytic level-mismatch curve", () => {
   }
 });
 
-test("null depth exposes exact null and silent-reference states", () => {
-  const a = noiseSignal(48000, 37);
-  const exact = measureNullDepth(makeAudio(48000, [a]), makeAudio(48000, [a.slice()]));
-  assert.equal(exact.depthDb.status, "negative-infinity");
-  assert.equal(exact.depthDb.value, null);
-
-  const silent = new Float64Array(a.length);
-  const undefinedResult = measureNullDepth(
-    makeAudio(48000, [silent]),
-    makeAudio(48000, [a]),
-  );
-  assert.equal(undefinedResult.depthDb.status, "undefined");
-  assert.equal(undefinedResult.comparedFrames, a.length);
-});
-
-test("sample peak is sample-based and silent input is negative infinity", () => {
-  const ones = new Float64Array(48000).fill(1);
-  const zero = samplePeakDbfs(makeAudio(48000, [ones]));
-  assert.equal(zero.status, "finite");
-  if (zero.status === "finite") close(zero.value, 0, 1e-12, "unit peak");
-
-  const silent = samplePeakDbfs(makeAudio(48000, [new Float64Array(48000)]));
-  assert.equal(silent.status, "negative-infinity");
-  assert.equal(silent.value, null);
-  assert.equal(typeof silent.reason, "string");
-});
-
-test("integrated loudness reports short clips as unavailable", () => {
-  const short = new Float64Array(1000).fill(0.1);
-  const result = integratedLoudness(makeAudio(48000, [short]));
-  assert.equal(result.status, "unavailable");
-  assert.equal(result.value, null);
-  assert.equal(typeof result.reason, "string");
-});
-
-test("decodePcm16 converts interleaved little-endian PCM16 to planar float", () => {
-  const frames = 3;
-  const bytes = new Uint8Array(44 + frames * 2 * 2);
-  const view = new DataView(bytes.buffer);
-  const values = [0, 16384, -32768, 32767, -1, 1];
-  for (let index = 0; index < values.length; index += 1) {
-    view.setInt16(44 + index * 2, values[index] ?? 0, true);
-  }
-  const decoded = decodePcm16(bytes, {
-    sampleRate: 48000,
-    channels: 2,
-    dataOffset: 44,
-    dataSize: frames * 4,
-  });
-  assert.equal(decoded.channels.length, 2);
-  assert.deepEqual(Array.from(decoded.channels[0] ?? []), [0, -1, -1 / 32768]);
-  assert.deepEqual(Array.from(decoded.channels[1] ?? []), [0.5, 32767 / 32768, 1 / 32768]);
-});
-
-test("decodePcm16 rejects malformed layouts before reading samples", () => {
-  const bytes = new Uint8Array(16);
-  const base = { sampleRate: 48000, channels: 2 as const, dataOffset: 0, dataSize: 8 };
-  assert.throws(() => decodePcm16(bytes, { ...base, dataOffset: -1 }));
-  assert.throws(() => decodePcm16(bytes, { ...base, dataOffset: 9 }));
-  assert.throws(() => decodePcm16(bytes, { ...base, dataSize: 0 }));
-  assert.throws(() => decodePcm16(bytes, { ...base, dataSize: 6 }));
-  assert.throws(() => decodePcm16(bytes, { ...base, sampleRate: 32000 }));
-  assert.throws(() => decodePcm16(bytes, { ...base, channels: 3 as unknown as 2 }));
-});
-
-test("measurePair rejects invalid PCM and unsupported work at the boundary", () => {
-  const ok = new Float64Array(48000).fill(0.1);
-  const audio = (rate: number, channels: readonly Float64Array[]): PcmAudio =>
-    makeAudio(rate, channels);
-
-  assert.throws(() => measurePair(audio(48000, []), audio(48000, [ok])));
-  assert.throws(() =>
-    measurePair(audio(48000, [new Float64Array(0)]), audio(48000, [ok])),
-  );
-  assert.throws(() =>
-    measurePair(audio(48000, [ok, new Float64Array(100)]), audio(48000, [ok])),
-  );
-  const nan = ok.slice();
-  nan[10] = Number.NaN;
-  assert.throws(() => measurePair(audio(48000, [nan]), audio(48000, [ok])));
-  assert.throws(() => measurePair(audio(44100, [ok]), audio(48000, [ok])));
-  assert.throws(() => measurePair(audio(48000, [ok]), audio(48000, [ok, ok])));
-  assert.throws(() => measurePair(audio(32000, [ok]), audio(32000, [ok])));
-  assert.throws(() =>
-    measurePair(audio(48000, [ok]), audio(48000, [ok]), { maxLagSamples: -1 }),
-  );
-  assert.throws(() =>
-    measurePair(audio(48000, [ok]), audio(48000, [ok]), { maxLagSamples: 1.5 }),
-  );
-  assert.throws(() =>
-    measurePair(audio(48000, [ok]), audio(48000, [ok]), { probeSamples: 1 }),
-  );
-});

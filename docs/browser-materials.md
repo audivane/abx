@@ -1,51 +1,39 @@
 # Browser WASM release materials
 
-Status: **materials complete for the matching source/build/license gate**. This
-page records the exact browser codec bytes served by the app, the upstream
-sources they are inferred to come from, the verified source archive set, and
-the evidence bounds that remain.
+The browser app serves `@ffmpeg/core` 0.12.10 (GPL-2.0-or-later) together with locally built LC3 and LDAC WebAssembly modules. This document records the exact served bytes, their pinned upstream sources, how to generate and verify the corresponding source and license payload, and the remaining evidence bounds.
 
-The browser serves `@ffmpeg/core` 0.12.10 (GPL-2.0-or-later) plus locally built
-LC3/LDAC WASM, so the web release needs its own corresponding-source/build
-payload. The site bundle serves this material tree and links `NOTICES.md` from
-the app.
+The website bundle packages this material tree for `/sources/browser/` and links `NOTICES.md` from the app's source offer.
 
-## Exact bytes in the browser tier
+## Served codec bytes
 
-| Asset | SHA-256 | Evidence |
+| Asset | SHA-256 | Notes |
 | --- | --- | --- |
-| `@ffmpeg/core` 0.12.10 npm tarball | `d00089ce82e1bdf637ddbe42e0c3d41a1ba8cf4c9e825e7fa4d0bb970e844bd4` | Registry tarball re-downloaded and verified; SHA-1 `3177e888…`, npm integrity `sha512-dzNp…` |
-| `dist/esm/ffmpeg-core.js` | `67a48f11645f85439f3fde4f2119042c16b374b910206b7a7a24f342e28dcae3` | npm tarball == `node_modules` == `apps/client/public/codec-assets` |
-| `dist/esm/ffmpeg-core.wasm` | `9f57947a5bd530d8f00c5b3f2cb2a3492faa7e5d823315342d6a8656d0a6b7b7` | Same three copies; 32,232,419 bytes |
+| `@ffmpeg/core` 0.12.10 npm tarball | `d00089ce82e1bdf637ddbe42e0c3d41a1ba8cf4c9e825e7fa4d0bb970e844bd4` | Registry tarball; SHA-1 `3177e888…`, npm integrity `sha512-dzNp…` |
+| `dist/esm/ffmpeg-core.js` | `67a48f11645f85439f3fde4f2119042c16b374b910206b7a7a24f342e28dcae3` | Matches npm tarball, `node_modules` and `apps/client/public/codec-assets` |
+| `dist/esm/ffmpeg-core.wasm` | `9f57947a5bd530d8f00c5b3f2cb2a3492faa7e5d823315342d6a8656d0a6b7b7` | Matches all three copies; 32,232,419 bytes |
 | `dist/umd/ffmpeg-core.js` | `b266ab5b952555881dd6310663986994a182acb2b7ff25cf10a25f7a37ac2b21` | npm tarball |
-| `dist/umd/ffmpeg-core.wasm` | `9f57947a5bd530d8f00c5b3f2cb2a3492faa7e5d823315342d6a8656d0a6b7b7` | Same wasm as ESM |
-| `lc3_codec.js` | `38e628d47124fbde346c219bd81417e30a6c32af2dac88b38c4ceb95267db9c0` | `third_party/wasm/bin` manifest == served copy |
-| `lc3_codec.wasm` | `ca703c830295ba27b6c45b830e64a4f6ebcf762537703a4d70ac275183e83619` | Same; reproduced byte-for-byte |
-| `ldac_codec.js` | `066f71a7252e8e7a66e6b61247bba6f487fd3a7405f6dd6b90abe4633ff0c21b` | Same |
-| `ldac_codec.wasm` | `47d454c13bbfad979b78a6e0634c03cd03382f388747e1f380cd80caa0dbe4c0` | Same; reproduced only under the conditions below |
+| `dist/umd/ffmpeg-core.wasm` | `9f57947a5bd530d8f00c5b3f2cb2a3492faa7e5d823315342d6a8656d0a6b7b7` | Same WASM binary as ESM |
+| `lc3_codec.js` | `38e628d47124fbde346c219bd81417e30a6c32af2dac88b38c4ceb95267db9c0` | Matches `third_party/wasm/bin` manifest and served copy |
+| `lc3_codec.wasm` | `ca703c830295ba27b6c45b830e64a4f6ebcf762537703a4d70ac275183e83619` | Matches manifest; reproduces byte-for-byte |
+| `ldac_codec.js` | `066f71a7252e8e7a66e6b61247bba6f487fd3a7405f6dd6b90abe4633ff0c21b` | Matches manifest |
+| `ldac_codec.wasm` | `47d454c13bbfad979b78a6e0634c03cd03382f388747e1f380cd80caa0dbe4c0` | Matches manifest; reproduces under the build conditions below |
 
-The installed package and the served copies were compared, not just the
-lockfile. `apps/client/public/codec-assets/` currently matches these hashes.
+The collector checks the npm tarball, the installed package in `node_modules/@ffmpeg/core`, the supplemental files in `third_party/wasm/bin/` and any served copies in `apps/client/public/codec-assets/` against these hashes, rather than relying only on `package-lock.json`.
 
-## Source references
+## Upstream source pins
 
-`@ffmpeg/core` 0.12.10 is **not** built from the tag named `v0.12.10`.
+`@ffmpeg/core` 0.12.10 is not built from the `v0.12.10` tag in `ffmpegwasm/ffmpeg.wasm`.
 
 | Reference | Value | Why it matters |
 | --- | --- | --- |
-| Wrong tag `v0.12.10` | `c3a763857c5e615ae8674715ad5e4f63ff469e9d` (2023) | Its `packages/core/package.json` says `0.12.6`/MIT and its build has no ffprobe or worker-only environment |
-| Release metadata commit | `71aa99d37c02a7b4c435275ca9ef50e612f6efa1` (tag `v12.15`) | Sets `packages/core/package.json` to `0.12.10`/GPL-2.0-or-later; 26 seconds before the npm publish |
-| Last build-affecting commit | `bd903bbf18d133dc9add2149a2e921c392309451` (2024-08-30) | No `Dockerfile`, `Makefile`, `build/`, `src/bind/` or `src/fftools/` change between it and the release commit |
-| npm publish time | `2025-01-07T10:13:14.328Z` | Matches the release sequence; npm records no `gitHead` |
+| Wrong tag `v0.12.10` | `c3a763857c5e615ae8674715ad5e4f63ff469e9d` (2023) | Its `packages/core/package.json` declares `0.12.6`/MIT and omits ffprobe and worker-only output |
+| Release metadata commit | `71aa99d37c02a7b4c435275ca9ef50e612f6efa1` (tag `v12.15`) | Sets `packages/core/package.json` to `0.12.10`/GPL-2.0-or-later, 26 seconds before the npm publish |
+| Last build-affecting commit | `bd903bbf18d133dc9add2149a2e921c392309451` (2024-08-30) | No `Dockerfile`, `Makefile`, `build/`, `src/bind/` or `src/fftools/` changes occur between this commit and `71aa99d` |
+| npm publish time | `2025-01-07T10:13:14.328Z` | Matches the release sequence; npm metadata records no `gitHead` |
 
-The published wasm embeds `emcc 3.1.40` and FFmpeg version `5.1.4`; the JS
-contains the ffprobe binding introduced after the wrong tag. That is strong
-inference, not attestation: the packument has no `gitHead`, no npm provenance
-attestation, and the package was published from a local `file:` tarball
-(`_from: file:ffmpeg-core-0.12.10.tgz`).
+The published WASM embeds `emcc 3.1.40` and FFmpeg `5.1.4`, and the JavaScript wrapper includes the ffprobe binding added after the `v0.12.10` tag. Because the npm packument has no `gitHead` or provenance attestation and was published from a local tarball (`_from: file:ffmpeg-core-0.12.10.tgz`), the source link is an inference rather than an upstream attestation.
 
-The core build recipe (`71aa99d`) uses `emscripten/emsdk:3.1.40`, FFmpeg
-`n5.1.4`, and these dependency refs. All are now pinned to immutable commits:
+The build recipe at `71aa99d` uses `emscripten/emsdk:3.1.40`, FFmpeg `n5.1.4` and the following dependency commits:
 
 | Component | Ref used by Dockerfile | Pinned commit | Archive SHA-256 |
 | --- | --- | --- | --- |
@@ -68,147 +56,85 @@ The core build recipe (`71aa99d`) uses `emscripten/emsdk:3.1.40`, FFmpeg
 | SDL 2.24.2 | Emscripten 3.1.40 `sdl2` port | `55b03c7493a7abed33cf803d1380a40fa8af903f` | `a726e31f8ad9443a2a9a649f12751442d8ca5ea78a84fde14f760c81706b4127` |
 | Emscripten 3.1.40 | `emscripten/emsdk:3.1.40` | emscripten `5c27e79dd0a9c4e27ef2326841698cdd4f6b5784`, emsdk `ae245715ef50e036b68a2412a323129676bf8300` | `3eb9ea2d…` / `74ca62e6…` |
 
-SDL's source is fixed by Emscripten 3.1.40's
-`tools/ports/sdl2.py` (`TAG=release-2.24.2`, SHA-512 `b178bdc8…`), not by the
-ffmpeg.wasm Dockerfile.
+SDL 2.24.2 comes from Emscripten 3.1.40's `tools/ports/sdl2.py` (`TAG=release-2.24.2`, SHA-512 `b178bdc8…`) rather than the `ffmpeg.wasm` Dockerfile.
 
-The supplemental modules use liblc3 1.1.3
-(`276752ff54ce6a77d54ec133397b9d7e71f90caf3d9afa32d8b0e891b8ecb8af`), AOSP
-libldac `eeee1a3f…` (canonical content hash
-`ebba69bc820b93c2ea4c49feaee9e82ffabdb604f89f6c332c2fe922ff3b4d95`), and
-hegdi/libldacdec `7f3bd6cc…`
-(`c6a1cde751cb18f69ccf7d8817f24972560be4e62b3fdbe75159c1207bc5a046`), plus
-`tools/lc3_wasm.c`, `tools/ldac_wasm.c` and `tools/build_codec_wasm.sh`. The
-toolchain is Emscripten/emsdk 6.0.13 (emscripten
-`e13ee988ce3d87a738dd8f3661d02223308c412a`, emsdk
-`35659964bc2762fffec0d257997fb61475f765b7`).
+The supplemental modules are built from liblc3 1.1.3 (`276752ff54ce6a77d54ec133397b9d7e71f90caf3d9afa32d8b0e891b8ecb8af`), AOSP libldac `eeee1a3f…` (canonical content hash `ebba69bc820b93c2ea4c49feaee9e82ffabdb604f89f6c332c2fe922ff3b4d95`) and hegdi/libldacdec `7f3bd6cc…` (`c6a1cde751cb18f69ccf7d8817f24972560be4e62b3fdbe75159c1207bc5a046`), along with `tools/lc3_wasm.c`, `tools/ldac_wasm.c` and `tools/build_codec_wasm.sh`. They use Emscripten/emsdk 6.0.13 (emscripten `e13ee988ce3d87a738dd8f3661d02223308c412a`, emsdk `35659964bc2762fffec0d257997fb61475f765b7`).
 
-## Collector and artifacts
+## Generating and verifying materials
 
-`tools/collect-browser-materials.mjs` verifies the npm tarball, installed
-package, served codec assets and supplemental pair manifests; checks that every
-source repository fetched by the core Dockerfile maps to a verified archive
-component; downloads the pinned source archives; extracts complete license
-texts and the ffmpeg.wasm Dockerfile/bind/fftools build payload; and writes a
-hashed inventory plus a machine-readable completeness/evidence report.
+`tools/collect-browser-materials.mjs` verifies the npm tarball, installed package, served codec assets and supplemental manifests, checks that every repository fetched by the core Dockerfile maps to a pinned archive, downloads the 21 required source archives (plus 4 optional toolchain archives), extracts complete license texts and the `ffmpeg.wasm` build files, and writes a hashed inventory and completeness report.
 
 ```sh
-# full evidence tree and deployable archive, including optional compiler sources
+# Build the full materials tree and deployable archive (including toolchain sources)
 node tools/collect-browser-materials.mjs \
   --source-cache /tmp/audivane-browser-source-cache \
   --output build/browser-materials \
   --include-toolchain-sources \
   --bundle build/browser-materials.tar.gz
 
+# Verify an existing tree against MANIFEST.json
 node tools/collect-browser-materials.mjs --verify \
   --output build/browser-materials
 
-# exits 0: every required source archive is present
+# Fail unless every required source archive is present and verified
 node tools/collect-browser-materials.mjs --require-complete \
   --offline --output build/browser-materials --include-toolchain-sources
 ```
 
-Current run: 132 files, 21 required source archives, 4 toolchain archives, all
-hashes verified, **missing sources: none**. `--require-complete` exits 0. The
-tree lives under ignored `build/browser-materials/` (~220 MB with toolchains,
-~160 MB without). The deployable archive is
-`build/browser-materials.tar.gz` (174 MB, SHA-256
-`f1e37af4902661a6094886934075dec8d7a4d4cac7f9503c5c38cee8d15f3d72`); its
-sidecar is `build/browser-materials.tar.gz.sha256`. No source archive is
-committed or placed under `website/public`; the collector is the reproducible
-way to regenerate the tree, and the parent will serve it at
-`/sources/browser/`.
+No source archives are committed to the repository or placed under `website/public`; regenerate the tree with the collector when packaging `/sources/browser/`. Passing `--require-complete` exits 0 only when all 21 required source archives are present and exits non-zero if any required archive is missing; the collector also aborts if a required archive does not match its pinned hash. The generated tree in `build/browser-materials/` is about 220 MB with toolchain sources (160 MB without), and the deployable archive `build/browser-materials.tar.gz` is 174 MB (SHA-256 `f1e37af4902661a6094886934075dec8d7a4d4cac7f9503c5c38cee8d15f3d72`, with sidecar `build/browser-materials.tar.gz.sha256`).
 
-Key artifacts:
+Generated files under `build/browser-materials/`:
 
-- `build/browser-materials/REPORT.json`: source completeness and evidence bounds
-- `build/browser-materials/MANIFEST.json`: every file with size and SHA-256
-- `build/browser-materials/NOTICES.md`: license inventory
-- `build/browser-materials/SOURCE-OFFER.md`: source URLs and rebuild notes
-- `build/browser-materials/SERVING.md`: layout for `/sources/browser/`
-- `build/browser-materials/distributed/`: exact npm and supplemental bytes
-- `build/browser-materials/provenance/source-evidence.json`: source-ref inference
-- `build/browser-materials/provenance/supplemental-reproduction.json`: LC3/LDAC reproduction conditions
+- `distributed/`: exact npm tarball, unpacked `@ffmpeg/core` files and supplemental codec files
+- `sources/`: pinned upstream source archives for all 21 required components
+- `toolchain/`: optional Emscripten and emsdk source archives (when `--include-toolchain-sources` is set)
+- `licenses/` and `build/`: extracted license texts, `ffmpeg.wasm` build files and supplemental build scripts
+- `provenance/source-evidence.json`: `@ffmpeg/core` source-commit inference record
+- `provenance/supplemental-reproduction.json`: LC3 and LDAC reproduction conditions
+- `MANIFEST.json`: every file with its byte size and SHA-256
+- `NOTICES.md`: license inventory
+- `SOURCE-OFFER.md`: source URLs and rebuild instructions
+- `REPORT.json`: source completeness and evidence bounds
+- `SERVING.md`: directory layout for `/sources/browser/`
 
-## Supplemental WASM reproduction
+## Reproducing the supplemental WASM modules
 
-Both supplemental modules reproduce byte-for-byte with the recorded Emscripten
-6.0.13 toolchain and the exact pinned sources, using the script's defaults:
+Both supplemental modules reproduce byte-for-byte with the pinned sources and Emscripten 6.0.13 using the default settings in `tools/build_codec_wasm.sh`:
 
 ```sh
 tools/build_codec_wasm.sh --clean
 ```
 
-Three inputs are part of the build identity, and the script sets all three:
+Three inputs affect the output bytes and are set automatically by the script:
 
-1. **Toolchain.** It installs and activates emsdk 6.0.13
-   (`CODEC_WASM_EMSDK_VERSION`), not `latest`.
-2. **Locale.** It exports `LC_ALL=C`. Under another locale the bash wildcard
-   link order differs, which changes `ldac_codec.wasm` (LC3 is unaffected).
-3. **Absolute build directory.** `libldacdec.c` assertion data embeds the source
-   path, so the default `CODEC_WASM_BUILD_DIR=/tmp/audivane-codec-build` is
-   part of the served LDAC bytes. Overriding it (as CI does for caching)
-   produces a working module with different bytes.
+1. **Toolchain**: `CODEC_WASM_EMSDK_VERSION` installs and activates emsdk 6.0.13.
+2. **Locale**: `LC_ALL=C` fixes shell glob link ordering; another locale changes `ldac_codec.wasm` (LC3 is unaffected).
+3. **Build directory**: `libldacdec.c` embeds its source path in assertion data, so the default `CODEC_WASM_BUILD_DIR=/tmp/audivane-codec-build` is part of the served `ldac_codec.wasm` bytes. Using another path produces a working binary with different bytes.
 
-A clean rebuild with these defaults is byte-identical to the served files.
+## Evidence bounds
 
-## Source completeness and serving
+1. **Inferred core source commit**: Because the npm package lacks `gitHead` and provenance attestation, commits `71aa99d` and `bd903bb` are inferred from publish timestamps, package metadata and embedded version strings. All 21 source archives for that inferred build are included.
+2. **No Docker core rebuild**: The `@ffmpeg/core` WASM binary was not rebuilt in Docker from the collected archives, so bit-identical reproduction of `@ffmpeg/core` has not been independently confirmed.
+3. **Supplemental build identity**: Byte-identical reproduction of `ldac_codec.wasm` depends on `LC_ALL=C` and `CODEC_WASM_BUILD_DIR=/tmp/audivane-codec-build`.
+4. **Compiler toolchain scope**: Emscripten and emsdk archives are included when `--include-toolchain-sources` is set; LLVM, Binaryen and Node.js are recorded by version without bundling their compiler source trees.
 
-- **21 required source archives are present and hash-verified; none are
-  missing.** The collector validates that every repository fetched by the core
-  Dockerfile maps to a verified component, that the Emscripten 3.1.40 SDL2 port
-  source is included, and that the supplemental LC3/LDAC sources are included.
-- The deployable archive is `build/browser-materials.tar.gz` (174 MB, SHA-256
-  `f1e37af4902661a6094886934075dec8d7a4d4cac7f9503c5c38cee8d15f3d72`). It
-  contains `sources/`, `licenses/`, `build/`, `distributed/`, `toolchain/`,
-  `provenance/`, `NOTICES.md`, `SOURCE-OFFER.md`, `SERVING.md`, `REPORT.json`
-  and `MANIFEST.json`.
-- The site bundle serves the tree beside the app and links `NOTICES.md` from
-  the source offer. `SERVING.md` records the required layout.
-- `--require-complete` exits 0 and the collector aborts if a required archive is
-  missing or does not match its pin.
-
-## Evidence bounds (not publication gates)
-
-1. **Core source ref is inferred.** The npm package has no `gitHead` or
-   provenance attestation, so `71aa99d`/`bd903bb` is identified from the publish
-   time, package metadata and embedded emcc/FFmpeg versions. The complete source
-   archive set for that inferred ref is present. This bounds certainty about the
-   byte/source link; it does not mean a source archive is missing.
-2. **No byte-for-byte core rebuild was performed here.** The recorded
-   environment had no Docker. Bit-identical reproduction is not required by the
-   matching-materials gate; it would only add an independent byte/source check.
-3. **Supplemental rebuild conditions are documented.** `LC_ALL=C` and the exact
-   build directory are part of the observed build identity. Both modules were
-   rebuilt byte-for-byte under those conditions; the sources and served bytes
-   are complete.
-4. **Toolchain source scope.** Emscripten/emsdk archives are included. LLVM,
-   Binaryen and Node are recorded by version/identity but their full source
-   trees are not bundled; they are compilers, not linked work.
-
-## Publication
-
-Deployment and `/sources/` serving are the site owner's decisions. This page
-is release engineering evidence; it does not claim audio conformance or
-audibility.
-
-## Reproduction checks
+## Verification commands
 
 ```sh
-# machine identity
+# Installed @ffmpeg/core version and WASM hash
 node -e "console.log(require('./node_modules/@ffmpeg/core/package.json').version)"
 sha256sum node_modules/@ffmpeg/core/dist/esm/ffmpeg-core.wasm
 
-# registry tarball identity (matches package-lock.json integrity)
+# Registry tarball hash (matches package-lock.json integrity)
 curl -fsSL https://registry.npmjs.org/@ffmpeg/core/-/core-0.12.10.tgz \
   -o /tmp/core-0.12.10.tgz
 sha256sum /tmp/core-0.12.10.tgz   # d00089ce82e1bdf637ddbe42e0c3d41a1ba8cf4c9e825e7fa4d0bb970e844bd4
 
-# supplemental pair identity
+# Supplemental codec module hashes
 sha256sum third_party/wasm/bin/*.js third_party/wasm/bin/*.wasm
 
-# collector verification
+# Materials tree verification
 node tools/collect-browser-materials.mjs --verify --output build/browser-materials
 ```
 
-This page does not claim audio conformance, audibility or codec readiness.
+This document is a release engineering record and does not claim audio conformance, audibility or codec certification.

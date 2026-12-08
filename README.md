@@ -8,8 +8,7 @@
 <h3 align="center">ABX: blind audio comparisons</h3>
 
 <p align="center">
-  Can you really hear the difference between two codecs, bitrates or encoders?<br>
-  Audivane ABX prepares both versions from your own file and tests you blind.
+  Audivane ABX prepares two codec chains from your own audio file and runs a blind ABX listening test in your browser.
 </p>
 
 <p align="center">
@@ -19,8 +18,8 @@
 </p>
 
 <p align="center">
-  <a href="https://audivane.app/abx/"><b>Open Audivane ABX</b></a> ·
-  <a href="https://github.com/audivane/abx/releases/latest">Releases</a> ·
+  <a href="https://audivane.app/abx/"><b>Open Audivane ABX</b></a>&nbsp;&nbsp;&nbsp;
+  <a href="https://github.com/audivane/abx/releases/latest">Releases</a>&nbsp;&nbsp;&nbsp;
   <a href="docs/README.md">Docs</a>
 </p>
 
@@ -31,60 +30,46 @@
   </picture>
 </p>
 
-## Why
+## What it does
 
-- **Your music, not test clips.** Import a local file and build two codec
-  chains, Side A and Side B, from the same decoded source.
-- **Fair by construction.** Both sides are aligned and loudness-matched, and
-  the exact bytes you hear are verified before the first trial.
-- **Properly blind.** Fixed-trial ABX with the answers hidden until the run
-  ends, plus a binomial result that tells you whether you beat guessing.
-- **Private.** Everything runs in your browser with WebAssembly codecs.
-  Nothing is uploaded.
-- **Auditable.** Results export with the full preparation record, so anyone
-  can check what was compared.
+- Import a local audio file and configure two codec chains, Side A and Side B, from the same decoded source.
+- Both sides are time-aligned and loudness-matched, and the delivered PCM16 bytes are verified before the first trial begins.
+- Fixed-trial blind ABX hides the answers until the run ends and computes a one-sided exact binomial p-value and 95% confidence interval.
+- All decoding, encoding and playback run locally in your browser using WebAssembly codecs. No audio or test results are uploaded.
+- Results export with the full preparation record, and any test setup can be shared as a link or QR code without sharing your audio file.
 
 ## Use it
 
-Open <https://audivane.app/abx/> in a current desktop browser. There is
-nothing to install. The app needs an internet connection on first load for the
-codec modules, then works from the browser cache.
+Open <https://audivane.app/abx/> in a current desktop browser. Nothing needs to be installed. The app downloads its codec modules on first load and then runs from the browser cache.
 
-The **desktop app is archived**. Its 1.0.0 downloads stay on
-[GitHub Releases](https://github.com/audivane/abx/releases), unsigned and
-unsupported; the source is kept at the `desktop-final` tag. Version 1.1.0 and
-later are browser-only.
+The desktop app is archived. Its 1.0.0 downloads remain on [GitHub Releases](https://github.com/audivane/abx/releases), unsigned and unsupported, and its source is tagged at `desktop-final`. Version 1.1.0 and later are browser-only.
 
 ## How a test works
 
 <img src="docs/images/listen-light.webp" alt="The Listen step with the trial progress bar" width="420" align="right">
 
-1. **Setup**: import a track and pick the codec and bitrate for each side.
-2. **Prepare**: Audivane encodes both sides, aligns and level-matches them,
-   and verifies the result.
-3. **Listen**: play A, B and X as often as you like, then answer
-   *X is A* or *X is B*. Keys: <kbd>Space</kbd>, <kbd>A</kbd> <kbd>B</kbd> <kbd>X</kbd>, <kbd>1</kbd> <kbd>2</kbd>.
-4. **Results**: score, p-value and the complete record, ready to export.
+1. In **Setup**, choose a local track, configure the codec chains for Side A and Side B, and set the trial count and significance threshold.
+2. Press **Prepare test** to encode both sides, time-align and loudness-match them, verify the delivered bytes, and stage trial 1 paused.
+3. In **Listen**, switch between A, B and X as often as needed, then choose whether X is A or B. Keyboard shortcuts are <kbd>Space</kbd> for play/pause, <kbd>A</kbd>, <kbd>B</kbd> and <kbd>X</kbd> to switch sources, and <kbd>1</kbd> or <kbd>2</kbd> to answer.
+4. In **Results**, review the score, p-value, confidence interval and preparation measurements, listen to A and B labelled, and export the full record.
 
 <br clear="right">
 
-## What it supports
+## Supported formats and codecs
 
-| | |
+| Category | Details |
 | --- | --- |
-| **Input** | WAV, FLAC, MP3, M4A/MP4, AAC (ADTS), Ogg/Opus (up to 30 min / 512 MiB, mono or stereo) |
-| **Codecs** | MP3, AAC, Opus, Vorbis, MP2, SBC, aptX, aptX HD, LC3, LDAC |
-| **Rates** | 44.1, 48 and 96 kHz kept as-is; other rates converted to 48 kHz |
-| **Playback** | Verified PCM16 WAV for both sides |
-| **Themes** | System, Light, Graphite, Midnight |
+| Input formats | WAV, FLAC, MP3, M4A/MP4, AAC (ADTS), Ogg/Opus (up to 30 minutes and 512 MiB, mono or stereo) |
+| Codec options | Lossless PCM16 passthrough, MP3, AAC, Opus, Ogg Vorbis, MP2, SBC, aptX, aptX HD, LC3, LDAC |
+| Sample rates | 44.1, 48 and 96 kHz kept as-is; other sample rates converted to 48 kHz |
+| Playback delivery | Verified PCM16 WAV for both sides |
+| Themes | System, Light, Graphite and Midnight (Midnight is the default) |
 
-Exact limits are in [audio import](docs/audio-import.md); the statistics and
-alignment rules are in [methodology](docs/methodology.md). A passing test
-shows what *you* heard on *your* setup; it is not a codec conformance test.
+Exact input limits are documented in [audio import](docs/audio-import.md), and the alignment, loudness and statistical rules are in [methodology](docs/methodology.md). A significant result reflects what you heard on your playback setup during that run; it is not a codec conformance test or certification.
 
 ## Build from source
 
-Node 24 (or ≥ 22.12):
+Requires Node.js 22.12 or newer (tested on Node.js 24):
 
 ```sh
 git clone https://github.com/audivane/abx.git && cd abx
@@ -92,21 +77,12 @@ npm ci
 npm run dev        # http://127.0.0.1:5173
 ```
 
-Build the optional LC3 and LDAC modules with `tools/build_codec_wasm.sh`
-before starting the client if you need all eleven codecs. The production site
-bundle and the checks are described in [development](docs/development.md).
+Run `tools/build_codec_wasm.sh` before starting the client if you want the optional LC3 and LDAC modules alongside the bundled codecs. Production builds and development commands are documented in [development](docs/development.md).
 
 ## Contributing
 
-Bug reports and pull requests are welcome. Please read
-[CONTRIBUTING.md](CONTRIBUTING.md) first: pull requests need a one-time
-[Contributor License Agreement](CLA.md), which a bot will ask you to sign.
+Bug reports and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first; pull requests require signing a one-time [Contributor License Agreement](CLA.md).
 
 ## License
 
-Copyright © 2026 Triet ([@Triet1402](https://github.com/Triet1402)).
-Audivane ABX is free software under the
-[GNU Affero General Public License v3.0 only](LICENSE).
-Bundled codecs, fonts and libraries keep their own licenses; see
-[third-party notices](THIRD_PARTY_NOTICES.md) and
-[browser materials](docs/browser-materials.md).
+Copyright © 2026 Triet ([@Triet1402](https://github.com/Triet1402)). Audivane ABX is free software under the [GNU Affero General Public License v3.0 only](LICENSE). Bundled codecs, fonts and libraries keep their own licenses; see [third-party notices](THIRD_PARTY_NOTICES.md) and [browser materials](docs/browser-materials.md).

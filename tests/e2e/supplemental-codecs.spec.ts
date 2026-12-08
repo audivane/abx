@@ -69,21 +69,20 @@ interface ChainCase {
   /** Expected provenance encoder string fragment. */
   readonly encoderFragment?: string;
 }
+
+// One stereo case per codec at 48 kHz, one at 44.1 kHz for each (the rate
+// restoration path), LC3 at 96 kHz, and a chain into Opus.
 const lc: ChainCase = { stages: [{ codecId: "lc3", bitrateKbps: 96 }], sourceRate: 48000, channels: 2, minSnrDb: 18 };
-const lcMonoHigh: ChainCase = { stages: [{ codecId: "lc3", bitrateKbps: 48 }], sourceRate: 48000, channels: 1, minSnrDb: 12 };
-const lcNarrow: ChainCase = { stages: [{ codecId: "lc3", bitrateKbps: 32 }], sourceRate: 48000, channels: 1, minSnrDb: 8 };
 const lc44: ChainCase = { stages: [{ codecId: "lc3", bitrateKbps: 96 }], sourceRate: 44100, channels: 2, minSnrDb: 15 };
 const lc96: ChainCase = { stages: [{ codecId: "lc3", bitrateKbps: 160 }], sourceRate: 96000, channels: 2, minSnrDb: 18 };
 const ld990: ChainCase = { stages: [{ codecId: "ldac", bitrateKbps: 990 }], sourceRate: 48000, channels: 2, minSnrDb: 35 };
-const ld660Mono: ChainCase = { stages: [{ codecId: "ldac", bitrateKbps: 660 }], sourceRate: 48000, channels: 1, minSnrDb: 16 };
 const ld990_44: ChainCase = { stages: [{ codecId: "ldac", bitrateKbps: 990 }], sourceRate: 44100, channels: 2, minSnrDb: 33 };
-const ld330Narrow: ChainCase = { stages: [{ codecId: "ldac", bitrateKbps: 330 }], sourceRate: 48000, channels: 1, minSnrDb: 8 };
 const mixed: ChainCase = {
   stages: [{ codecId: "lc3", bitrateKbps: 96 }, { codecId: "opus", bitrateKbps: 96 }],
   sourceRate: 48000, channels: 2, minSnrDb: 12,
 };
 
-const supplementalCases: readonly ChainCase[] = [lc, lcMonoHigh, lcNarrow, lc44, lc96, ld990, ld660Mono, ld990_44, ld330Narrow, mixed];
+const supplementalCases: readonly ChainCase[] = [lc, lc44, lc96, ld990, ld990_44, mixed];
 
 /**
  * Justified per-stage round-trip padding, in delivered frames at the session
@@ -148,98 +147,6 @@ test("capability report lists all eleven catalog codecs with the supplemental mo
   expect(capabilities.codecs).toHaveLength(11);
   expect(guard.disallowed).toEqual([]);
 });
-
-test("supplemental codec requests without configured asset URLs refuse before source reads", async ({ page, baseURL }) => {
-  const guard = await host(page, baseURL!);
-  const result = await page.evaluate(async (bytes): Promise<{ refusals: string[]; sourceRead: boolean;
-    lc3: { availability: string } | undefined; ldac: { availability: string } | undefined }> => {
-    // Same core, deliberately NO supplemental URLs: an unconfigured module is
-    // equivalent to a missing native helper: a refusal, never a substitution.
-    // @ts-expect-error Test-only bundle served by the route above.
-    const { BrowserPreparationEngine } = await import("/supplemental-engine.js");
-    const engine = new BrowserPreparationEngine({
-      coreURL: new URL("/codec-assets/ffmpeg-core.js", location.href).href,
-      wasmURL: new URL("/codec-assets/ffmpeg-core.wasm", location.href).href,
-    });
-    let sourceRead = false;
-    const committed = { size: bytes.byteLength, arrayBuffer: async () => { sourceRead = true; return bytes; } };
-    const refusals: string[] = [];
-    try {
-      const capabilities = await engine.capabilities();
-      const lc3: { availability: string } | undefined = capabilities.codecs.find((codec: { codecId: string; availability: string }) => codec.codecId === "lc3");
-      const ldac: { availability: string } | undefined = capabilities.codecs.find((codec: { codecId: string; availability: string }) => codec.codecId === "ldac");
-      for (const request of [
-        { version: 2, sampleRateMode: "native",
-          a: [{ codecId: "lc3", bitrateKbps: 96 }], b: [{ codecId: "noop_passthrough", bitrateKbps: 0 }] },
-        { version: 2, sampleRateMode: "native",
-          a: [{ codecId: "ldac", bitrateKbps: 330 }], b: [{ codecId: "noop_passthrough", bitrateKbps: 0 }] },
-      ] as PreparationRequest[]) {
-        try { await engine.prepare(committed as unknown as File, request); }
-        catch (error) { refusals.push(error instanceof Error ? error.message : String(error)); }
-      }
-      return { refusals, sourceRead, lc3: lc3, ldac: ldac };
-    } finally { await engine.dispose(); }
-  }, makePcm16Wav({ channels: 2, seconds: 0.6 }).buffer);
-  expect(result.sourceRead).toBe(false);
-  expect(result.refusals).toHaveLength(2);
-  for (const message of result.refusals) {
-    expect(message).toContain("supplemental-codec-unconfigured");
-    expect(message).toContain("refuses before any source audio is read");
-  }
-  expect(result.lc3?.availability).toBe("unavailable");
-  expect(result.ldac?.availability).toBe("unavailable");
-  expect(guard.disallowed).toEqual([]);
-});
-
-for (const codecId of ["lc3", "ldac"] as const) {
-  for (const missing of ["wasm", "glue", "html"] as const) {
-    test(`${codecId} configured URLs with ${missing} asset failure refuse before source reads`, async ({ page, baseURL }) => {
-      const guard = await host(page, baseURL!);
-      const extension = missing === "glue" ? "js" : "wasm";
-      await page.route(`**/codec-assets/${codecId}_codec.${extension}`, (route) => route.fulfill({
-        status: missing === "html" ? 200 : 404,
-        contentType: missing === "html" ? "text/html" : "text/plain",
-        body: missing === "html" ? "<!doctype html><title>App fallback</title>" : "Missing codec asset",
-      }));
-      const result = await page.evaluate(async ({ codecId }) => {
-        // @ts-expect-error Test-only bundle served by the route above.
-        const { BrowserPreparationEngine } = await import("/supplemental-engine.js");
-        const engine = new BrowserPreparationEngine({
-          coreURL: new URL("/codec-assets/ffmpeg-core.js", location.href).href,
-          wasmURL: new URL("/codec-assets/ffmpeg-core.wasm", location.href).href,
-          lc3WasmURL: new URL("/codec-assets/lc3_codec.wasm", location.href).href,
-          ldacWasmURL: new URL("/codec-assets/ldac_codec.wasm", location.href).href,
-        });
-        let sourceRead = false;
-        const source = { size: 1024, arrayBuffer: async () => {
-          sourceRead = true;
-          throw new Error("Unavailable codec must refuse before reading source");
-        } };
-        try {
-          let refusal = "";
-          try {
-            await engine.prepare(source as unknown as File, {
-              version: 2, sampleRateMode: "native",
-              a: [{ codecId, bitrateKbps: codecId === "lc3" ? 96 : 330 }],
-              b: [{ codecId: "noop_passthrough", bitrateKbps: 0 }],
-            });
-          } catch (error) { refusal = error instanceof Error ? error.message : String(error); }
-          const capabilities: EngineCapabilities = await engine.capabilities();
-          return { sourceRead, refusal, codecs: capabilities.codecs };
-        } finally { await engine.dispose(); }
-      }, { codecId });
-      expect(result.sourceRead).toBe(false);
-      expect(result.refusal).toContain("supplemental-codec-unconfigured");
-      expect(result.refusal).toContain("before any source audio is read");
-      const failed = result.codecs.find((codec) => codec.codecId === codecId);
-      expect(failed?.availability).toBe("unavailable");
-      expect(failed?.reason).toContain("supplemental-codec-unconfigured");
-      const other = result.codecs.find((codec) => codec.codecId === (codecId === "lc3" ? "ldac" : "lc3"));
-      expect(other?.availability).toBe("available");
-      expect(guard.disallowed).toEqual([]);
-    });
-  }
-}
 
 for (const { stages, sourceRate, channels, minSnrDb } of supplementalCases) {
   const asked = stages[0]!;

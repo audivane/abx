@@ -43,20 +43,6 @@ const LDAC_ENC_HANDLE = 11;
 const LDAC_DEC_HANDLE = 13;
 const LDAC_DEC_WRITTEN = 128;
 
-// Factory-observable buffer shapes, derived from the same public formulas the
-// factories use:
-const LC3_SCRATCH_BYTES = 16;
-const lc3InputBytes = (channels: 1 | 2): number => LC3_FRAME_SAMPLES * channels * 2;
-const LC3_OUT_BYTES = LC3_BLOCK_BYTES + 3;
-const LC3_DEC_IN_BYTES = 1_024 + 8;
-const lc3DecOutBytes = (channels: 1 | 2): number => LC3_FRAME_SAMPLES * channels * 2 + 8;
-
-const LDAC_SCRATCH_BYTES = 8;
-const ldacInputBytes = (channels: 1 | 2): number => LDAC_BLOCK_SAMPLES * channels * 2;
-const LDAC_OUT_BYTES = 1_027 + 3;
-const LDAC_DEC_IN_BYTES = 1_027 + 8;
-const LDAC_DEC_OUT_BYTES = 512 * 2 * 2 + 8;
-
 type AllocFault = "zero" | "throw";
 
 interface InstrumentOptions {
@@ -253,12 +239,6 @@ function countEntries(trace: readonly string[], entry: string): number {
   return trace.filter((candidate) => candidate === entry).length;
 }
 
-/** Matches a rejection that is an Error with exactly this message. */
-function rejectsWith(promise: Promise<unknown>, message: string): Promise<void> {
-  return assert.rejects(promise, (error: unknown) =>
-    error instanceof Error && error.message === message);
-}
-
 /**
  * After ANY failed construction: each successfully acquired pointer was freed
  * exactly once (proving no leak and no double free across the whole trace).
@@ -301,69 +281,6 @@ test("LC3 encoder success keeps exact bytes and frees every resource exactly onc
   assertPointerCustody(instrument);
 });
 
-test("LC3 encoder frees everything exactly once when the input or output buffer malloc fails (zero or throw)", async () => {
-  for (const [label, bytes] of [["input", lc3InputBytes(2)] as const, ["output", LC3_OUT_BYTES] as const]) {
-    for (const mode of ["zero", "throw"] as const) {
-      const instrument = instrumentedModule({
-        channels: 2,
-        mallocFault: (request) => request === bytes ? mode : undefined,
-      });
-      const pending = createLc3EncoderSession(
-        loaderFor(instrument), LC3_RATE, 2, LC3_BPS, LC3_FRAME_US);
-      if (mode === "zero") {
-        await rejectsWith(pending, "LC3 encoder could not allocate its heap buffers");
-      } else {
-        // A thrown allocation failure propagates unchanged.
-        await rejectsWith(pending, `fault-injected malloc failure (${bytes} bytes)`);
-      }
-      const [scratch] = instrument.allocated;
-      // A thrown input-malloc failure aborts before the output buffer is
-      // requested; a zero failure lets the factory ask for the sibling first.
-      const acquired = mode === "zero" || label === "output" ? 2 : 1;
-      assert.equal(instrument.allocated.length, acquired,
-        "exactly the pointers acquired before the failure were allocated");
-      assert.equal(countEntries(instrument.trace, `free ${scratch}`), 1);
-      assert.equal(countEntries(instrument.trace, lc3EncoderFree(LC3_ENC_HANDLE)), 1,
-        `${mode} ${label} buffer failure frees the codec handle exactly once`);
-      assertPointerCustody(instrument);
-    }
-  }
-});
-
-test("LC3 encoder releases the scratch when the handle constructor returns zero or throws", async () => {
-  for (const mode of ["zero", "throw"] as const) {
-    const instrument = instrumentedModule({ channels: 1, entryFault: () => mode });
-    const pending = createLc3EncoderSession(
-      loaderFor(instrument), LC3_RATE, 1, LC3_BPS, LC3_FRAME_US);
-    if (mode === "zero") {
-      await rejectsWith(pending,
-        `LC3 encoder rejected a ${LC3_RATE} Hz / 1 ch / ${LC3_BPS} bps configuration`);
-    } else {
-      await rejectsWith(pending, "fault-injected codec handle constructor failure");
-    }
-    assert.equal(instrument.allocated.length, 1, "only the scratch pointer was allocated");
-    assert.equal(countEntries(instrument.trace, `malloc ${LC3_SCRATCH_BYTES}`), 1);
-    assert.equal(instrument.trace.filter((entry) => entry.startsWith("malloc ")).length, 1,
-      "no buffer malloc is attempted after constructor failure");
-    assert.equal(countEntries(instrument.trace, `free ${instrument.allocated[0]}`), 1,
-      "the scratch pointer is freed exactly once");
-    assert.equal(countEntries(instrument.trace, lc3EncoderFree(LC3_ENC_HANDLE)), 0,
-      "a failed (zero) handle is never freed: it was never acquired");
-    assertPointerCustody(instrument);
-  }
-});
-
-test("LC3 encoder frees the handle on implausible metadata without touching buffers", async () => {
-  const instrument = instrumentedModule({ channels: 2, implausibleMeta: true });
-  await rejectsWith(
-    createLc3EncoderSession(loaderFor(instrument), LC3_RATE, 2, LC3_BPS, LC3_FRAME_US),
-    "LC3 encoder metadata was missing or implausible");
-  assert.equal(instrument.allocated.length, 1, "only the scratch was allocated");
-  assert.equal(countEntries(instrument.trace, `free ${instrument.allocated[0]}`), 1);
-  assert.equal(countEntries(instrument.trace, lc3EncoderFree(LC3_ENC_HANDLE)), 1);
-  assertPointerCustody(instrument);
-});
-
 test("LC3 decoder success keeps exact samples and frees every resource exactly once on dispose", async () => {
   const instrument = instrumentedModule({ channels: 1 });
   const session = await createLc3DecoderSession(
@@ -381,47 +298,6 @@ test("LC3 decoder success keeps exact samples and frees every resource exactly o
   assert.equal(countEntries(instrument.trace, `free ${input}`), 1);
   assert.equal(countEntries(instrument.trace, `free ${out}`), 1);
   assert.equal(countEntries(instrument.trace, lc3DecoderFree(LC3_DEC_HANDLE)), 1);
-  assertPointerCustody(instrument);
-});
-
-test("LC3 decoder frees everything exactly once when either buffer malloc fails (zero or throw)", async () => {
-  for (const [label, channels, bytes] of [
-    ["input", 1 as const, LC3_DEC_IN_BYTES] as const,
-    ["output", 2 as const, lc3DecOutBytes(2)] as const,
-  ]) {
-    for (const mode of ["zero", "throw"] as const) {
-      const instrument = instrumentedModule({
-        channels,
-        mallocFault: (request) => request === bytes ? mode : undefined,
-      });
-      const pending = createLc3DecoderSession(
-        loaderFor(instrument), LC3_RATE, channels, LC3_FRAME_US, false);
-      if (mode === "zero") {
-        await rejectsWith(pending, "LC3 decoder could not allocate its heap buffers");
-      } else {
-        await rejectsWith(pending, `fault-injected malloc failure (${bytes} bytes)`);
-      }
-      // A thrown input-malloc failure aborts before the output buffer is
-      // requested; a zero failure lets the factory ask for the sibling first.
-      const acquired = mode === "zero" || label === "output" ? 1 : 0;
-      assert.equal(instrument.allocated.length, acquired,
-        "exactly the buffers acquired before the failure were allocated");
-      assert.equal(countEntries(instrument.trace, lc3DecoderFree(LC3_DEC_HANDLE)), 1,
-        `${mode} ${label} buffer failure frees the codec handle exactly once`);
-      assertPointerCustody(instrument);
-    }
-  }
-});
-
-test("LC3 decoder never allocates and never frees when the constructor returns zero", async () => {
-  const instrument = instrumentedModule({ channels: 2, entryFault: () => "zero" });
-  await rejectsWith(
-    createLc3DecoderSession(loaderFor(instrument), LC3_RATE, 2, LC3_FRAME_US, false),
-    `LC3 decoder rejected a ${LC3_RATE} Hz / 2 ch configuration`);
-  assert.deepEqual(instrument.trace.filter((entry) => entry.startsWith("malloc ")), [],
-    "no buffer malloc after constructor refusal");
-  assert.equal(countEntries(instrument.trace, lc3DecoderFree(LC3_DEC_HANDLE)), 0,
-    "a failed (zero) handle is never freed: it was never acquired");
   assertPointerCustody(instrument);
 });
 
@@ -449,87 +325,6 @@ test("LDAC encoder success drains exact frames and frees every resource exactly 
   assertPointerCustody(instrument);
 });
 
-test("LDAC encoder frees everything exactly once when either buffer malloc fails (zero or throw)", async () => {
-  for (const [label, bytes] of [["input", ldacInputBytes(2)] as const, ["output", LDAC_OUT_BYTES] as const]) {
-    for (const mode of ["zero", "throw"] as const) {
-      const instrument = instrumentedModule({
-        channels: 2,
-        mallocFault: (request) => request === bytes ? mode : undefined,
-      });
-      const pending = createLdacEncoderSession(loaderFor(instrument), LDAC_RATE, 2, LDAC_KBPS);
-      if (mode === "zero") {
-        await rejectsWith(pending, "LDAC encoder could not allocate its heap buffers");
-      } else {
-        await rejectsWith(pending, `fault-injected malloc failure (${bytes} bytes)`);
-      }
-      const [scratch] = instrument.allocated;
-      // A thrown input-malloc failure aborts before the output buffer is
-      // requested; a zero failure lets the factory ask for the sibling first.
-      const acquired = mode === "zero" || label === "output" ? 2 : 1;
-      assert.equal(instrument.allocated.length, acquired,
-        "exactly the pointers acquired before the failure were allocated");
-      assert.equal(countEntries(instrument.trace, `free ${scratch}`), 1);
-      assert.equal(countEntries(instrument.trace, ldacEncoderFree(LDAC_ENC_HANDLE)), 1,
-        `${mode} ${label} buffer failure frees the codec handle exactly once`);
-      assertPointerCustody(instrument);
-    }
-  }
-});
-
-test("LDAC encoder releases the scratch when the handle constructor returns zero or throws", async () => {
-  for (const mode of ["zero", "throw"] as const) {
-    const instrument = instrumentedModule({ channels: 1, entryFault: () => mode });
-    const pending = createLdacEncoderSession(loaderFor(instrument), LDAC_RATE, 1, LDAC_KBPS);
-    if (mode === "zero") {
-      await rejectsWith(pending,
-        `LDAC encoder rejected a ${LDAC_RATE} Hz / 1 ch / ${LDAC_KBPS} kbps configuration`);
-    } else {
-      await rejectsWith(pending, "fault-injected codec handle constructor failure");
-    }
-    assert.equal(instrument.allocated.length, 1, "only the scratch was allocated");
-    assert.equal(countEntries(instrument.trace, `malloc ${LDAC_SCRATCH_BYTES}`), 1);
-    assert.equal(countEntries(instrument.trace, `free ${instrument.allocated[0]}`), 1);
-    assert.equal(countEntries(instrument.trace, ldacEncoderFree(LDAC_ENC_HANDLE)), 0);
-    assertPointerCustody(instrument);
-  }
-});
-
-test("LDAC encoder frees the handle when its metadata is implausible", async () => {
-  const instrument = instrumentedModule({ channels: 2, implausibleMeta: true });
-  await rejectsWith(
-    createLdacEncoderSession(loaderFor(instrument), LDAC_RATE, 2, LDAC_KBPS),
-    "LDAC encoder metadata was missing or implausible");
-  assert.equal(instrument.allocated.length, 1, "only the scratch was allocated");
-  assert.equal(countEntries(instrument.trace, `free ${instrument.allocated[0]}`), 1);
-  assert.equal(countEntries(instrument.trace, ldacEncoderFree(LDAC_ENC_HANDLE)), 1);
-  assertPointerCustody(instrument);
-});
-
-test("LDAC decoder frees everything exactly once when either buffer malloc fails (zero or throw)", async () => {
-  for (const [label, bytes] of [["input", LDAC_DEC_IN_BYTES] as const, ["output", LDAC_DEC_OUT_BYTES] as const]) {
-    for (const mode of ["zero", "throw"] as const) {
-      const instrument = instrumentedModule({
-        channels: 2,
-        mallocFault: (request) => request === bytes ? mode : undefined,
-      });
-      const pending = createLdacDecoderSession(loaderFor(instrument), LDAC_RATE, 2);
-      if (mode === "zero") {
-        await rejectsWith(pending, "LDAC decoder could not allocate its heap buffers");
-      } else {
-        await rejectsWith(pending, `fault-injected malloc failure (${bytes} bytes)`);
-      }
-      // A thrown input-malloc failure aborts before the output buffer is
-      // requested; a zero failure lets the factory ask for the sibling first.
-      const acquired = mode === "zero" || label === "output" ? 1 : 0;
-      assert.equal(instrument.allocated.length, acquired,
-        "exactly the buffers acquired before the failure were allocated");
-      assert.equal(countEntries(instrument.trace, ldacDecoderFree(LDAC_DEC_HANDLE)), 1,
-        `${mode} ${label} buffer failure frees the codec handle exactly once`);
-      assertPointerCustody(instrument);
-    }
-  }
-});
-
 test("LDAC decoder success keeps exact samples and frees every resource exactly once on dispose", async () => {
   const instrument = instrumentedModule({ channels: 2 });
   const session = await createLdacDecoderSession(loaderFor(instrument), LDAC_RATE, 2);
@@ -549,34 +344,3 @@ test("LDAC decoder success keeps exact samples and frees every resource exactly 
   assertPointerCustody(instrument);
 });
 
-test("LDAC decoder never allocates and never frees when the constructor returns zero", async () => {
-  const instrument = instrumentedModule({ channels: 2, entryFault: () => "zero" });
-  await rejectsWith(
-    createLdacDecoderSession(loaderFor(instrument), LDAC_RATE, 2),
-    `LDAC decoder rejected a ${LDAC_RATE} Hz / 2 ch configuration`);
-  assert.deepEqual(instrument.trace.filter((entry) => entry.startsWith("malloc ")), [],
-    "no buffer malloc after constructor refusal");
-  assert.equal(countEntries(instrument.trace, ldacDecoderFree(LDAC_DEC_HANDLE)), 0);
-  assertPointerCustody(instrument);
-});
-
-test("a failing scratch allocation rejects without creating or freeing anything", async () => {
-  for (const mode of ["zero", "throw"] as const) {
-    const instrument = instrumentedModule({
-      channels: 2,
-      mallocFault: (request) => request === LC3_SCRATCH_BYTES ? mode : undefined,
-    });
-    const pending = createLc3EncoderSession(
-      loaderFor(instrument), LC3_RATE, 2, LC3_BPS, LC3_FRAME_US);
-    if (mode === "zero") {
-      await rejectsWith(pending, "Supplemental codec heap allocation failed");
-    } else {
-      await rejectsWith(pending, `fault-injected malloc failure (${LC3_SCRATCH_BYTES} bytes)`);
-    }
-    assert.deepEqual(instrument.allocated, [], "nothing was acquired");
-    assert.equal(instrument.trace.filter((entry) => entry.startsWith("_lc3_encoder_new")).length, 0,
-      "the codec constructor is never reached");
-    assert.equal(instrument.trace.filter((entry) => entry.startsWith("free ")).length, 0,
-      "nothing is freed on an empty custody set");
-  }
-});

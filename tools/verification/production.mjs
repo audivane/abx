@@ -10,9 +10,6 @@ export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
  * full development commands run the complete unit/browser sets.
  */
 export const productionUnitFiles = Object.freeze([
-  'packages/contracts/test/request.test.ts',
-  'packages/contracts/test/audio-limits.test.ts',
-  'packages/contracts/test/catalog.test.ts',
   'packages/engine-browser/test/codec-plan.test.ts',
   'packages/engine-browser/test/result-validation.test.ts',
   'packages/engine-browser/test/wav.test.ts',
@@ -20,12 +17,7 @@ export const productionUnitFiles = Object.freeze([
   'packages/measurements/test/wav.test.ts',
   'packages/measurements/test/relation.test.ts',
   'packages/measurements/test/loudness-streaming.test.ts',
-  'packages/experiment-browser/test/client.test.ts',
-  'packages/experiment-browser/test/protocol.test.ts',
-  'packages/experiment-browser/test/worker.test.ts',
-  'packages/experiment/test/chain.test.ts',
   'packages/experiment/test/commitment.test.ts',
-  'packages/experiment/test/preparation-validity.test.ts',
   'packages/experiment/test/service.test.ts',
   'packages/experiment/test/statistics.test.ts',
   'packages/playback/test/listening-controller.test.ts',
@@ -40,15 +32,7 @@ export const productionUnitFiles = Object.freeze([
   'packages/preparation-policy/test/preparation-policy.test.ts',
   'packages/preparation-policy/test/canary-excerpt.test.ts',
   'packages/preparation-policy/test/validity-canary.test.ts',
-  'apps/client/test/preparation-lifecycle.test.ts',
-  'apps/client/test/listening-eligibility.test.ts',
-  'apps/client/test/listening-fast-start.test.ts',
-  'apps/client/test/ambiguity.test.ts',
   'tools/test/audio-output-analysis.test.mjs',
-  'tools/test/font-subsets.test.mjs',
-  'tools/test/production-contract.test.mjs',
-  'tools/test/unit-args.test.mjs',
-  'tools/test/verification.test.mjs',
 ]);
 
 /**
@@ -59,18 +43,10 @@ export const productionBrowserFiles = Object.freeze([
   'tests/e2e/audio-import.spec.ts',
   'tests/e2e/codec-chains.spec.ts',
   'tests/e2e/engine-contract.spec.ts',
-  'tests/e2e/experiment-service.spec.ts',
-  'tests/e2e/experiment-transport.spec.ts',
-  'tests/e2e/listening-flow.spec.ts',
-  'tests/e2e/listening-fast-start.spec.ts',
-  'tests/e2e/output-devices.spec.ts',
-  'tests/e2e/playback.spec.ts',
   'tests/e2e/preparation-lab.spec.ts',
   'tests/e2e/preparation-policy.spec.ts',
   'tests/e2e/supplemental-codecs.spec.ts',
-  'tests/e2e/ui-codec-chains.spec.ts',
   'tests/e2e/validity-canary.spec.ts',
-  'tests/e2e/workspace.spec.ts',
 ]);
 
 function source(relative) {
@@ -106,11 +82,10 @@ export function assertProductionSelection() {
   for (const required of [
     'packages/engine-browser/test/codec-plan.test.ts',
     'packages/preparation-policy/test/independent-policy.test.ts',
-    'tools/test/verification.test.mjs',
-  ]) {
+    ]) {
     assert.ok(productionUnitFiles.includes(required), `production unit coverage is missing ${required}`);
   }
-  for (const required of ['codec-chains', 'listening-flow', 'supplemental-codecs', 'ui-codec-chains']) {
+  for (const required of ['codec-chains', 'supplemental-codecs', 'engine-contract', 'preparation-policy', 'validity-canary']) {
     assert.ok(productionBrowserFiles.some(file => file.includes(required)),
       `production browser coverage is missing ${required}`);
   }

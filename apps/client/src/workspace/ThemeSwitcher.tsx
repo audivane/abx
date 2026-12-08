@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type JSX } from "react";
 
-/** The stored choice. System resolves to Light or Graphite. */
+/** The stored choice. System resolves to Light or Midnight. */
 export type ThemePreference = "system" | "light" | "graphite" | "midnight";
 /** The applied skin, written to `html[data-theme]`. */
 export type ResolvedTheme = "light" | "graphite" | "midnight";
@@ -8,7 +8,8 @@ export type ResolvedTheme = "light" | "graphite" | "midnight";
 export const THEME_STORAGE_KEY = "audivane.theme";
 /**
  * Dispatched on `window` by the audivane.app site header (whose switch offers
- * Light, Graphite and System) with the new preference as `detail`. The site
+ * Light, Dark and Auto, sent as "light", "midnight" and "system") with the new
+ * preference as `detail`. The site
  * also writes the same value to THEME_STORAGE_KEY. See the site shell
  * contract in styles.css.
  */
@@ -32,18 +33,21 @@ export function isThemePreference(value: unknown): value is ThemePreference {
 }
 
 /**
- * Unknown stored values (including the retired "dark") fall back to System.
- * This is a pre-release prototype: no value is migrated.
+ * Midnight is the default. Unknown stored values (including the retired
+ * "dark") fall back to it. This is a pre-release prototype: no value is
+ * migrated.
  */
+export const DEFAULT_THEME: ThemePreference = "midnight";
+
 export function parseThemePreference(stored: string | null): ThemePreference {
-  return isThemePreference(stored) ? stored : "system";
+  return isThemePreference(stored) ? stored : DEFAULT_THEME;
 }
 
 export function resolveTheme(
   preference: ThemePreference,
   systemDark: boolean,
 ): ResolvedTheme {
-  if (preference === "system") return systemDark ? "graphite" : "light";
+  if (preference === "system") return systemDark ? "midnight" : "light";
   return preference;
 }
 
@@ -51,7 +55,7 @@ function readPreference(): ThemePreference {
   try {
     return parseThemePreference(window.localStorage.getItem(THEME_STORAGE_KEY));
   } catch {
-    return "system";
+    return DEFAULT_THEME;
   }
 }
 
@@ -65,9 +69,9 @@ function systemPrefersDark(): boolean {
 
 /** Browser chrome colour per skin (each skin's --bg). */
 const THEME_COLOR: Readonly<Record<ResolvedTheme, string>> = {
-  light: "#ffffff",
+  light: "#f3f5f8",
   graphite: "#1e1f22",
-  midnight: "#0b1020",
+  midnight: "#101011",
 };
 
 /**
@@ -85,13 +89,13 @@ function applyTheme(preference: ThemePreference, systemDark: boolean): void {
 }
 
 const initialPreference =
-  typeof window === "undefined" ? "system" : readPreference();
+  typeof window === "undefined" ? DEFAULT_THEME : readPreference();
 if (typeof document !== "undefined")
   applyTheme(initialPreference, systemPrefersDark());
 
 /**
- * System is the default and keeps following the OS while selected. Light,
- * Graphite and Midnight are explicit local preferences. Nothing here touches
+ * Midnight is the default. System keeps following the OS while selected.
+ * Light, Graphite and Midnight are explicit local preferences. Nothing here touches
  * zoom or audio.
  */
 export function useThemePreference(): {
@@ -270,7 +274,7 @@ export function ThemeSwitcher(props: {
               />
               <span>{LABELS[value]}</span>
               {value === "system" ? (
-                <small>Light or Graphite</small>
+                <small>Light or Midnight</small>
               ) : null}
             </label>
           ))}

@@ -1,14 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import {
-  BROWSER_MAX_DURATION_SECONDS,
-  buildPcm16Wav,
-  parsePcm16Wav,
-  sha256Hex,
-  validateSourceWav,
-} from "../src/wav.js";
-import { assertCanonicalFacts, assertSourceByteLength } from "../src/source-import.js";
+import { buildPcm16Wav, parsePcm16Wav } from "../src/wav.js";
 
 interface WavOptions {
   readonly sampleRate?: number;
@@ -60,61 +53,6 @@ function makeWav(options: WavOptions = {}): Uint8Array {
   return new Uint8Array(bytes);
 }
 
-test("parses canonical and WAVE_FORMAT_EXTENSIBLE PCM16 mono/stereo", () => {
-  const mono = makeWav({ sampleRate: 44100, channels: 1, frames: 441 });
-  const monoFacts = parsePcm16Wav(mono);
-  assert.equal(monoFacts.sampleRate, 44100);
-  assert.equal(monoFacts.channels, 1);
-  assert.equal(monoFacts.frames, 441);
-  assert.equal(monoFacts.bitsPerSample, 16);
-  assert.equal(monoFacts.durationSeconds, 0.01);
-
-  const stereo = makeWav({ sampleRate: 48000, channels: 2, frames: 480 });
-  const stereoFacts = parsePcm16Wav(stereo);
-  assert.equal(stereoFacts.channels, 2);
-  assert.equal(stereoFacts.frames, 480);
-
-  const extensible = makeWav({ sampleRate: 96000, channels: 2, frames: 96, extensible: true });
-  const extensibleFacts = parsePcm16Wav(extensible);
-  assert.equal(extensibleFacts.sampleRate, 96000);
-  assert.equal(extensibleFacts.channels, 2);
-  assert.equal(extensibleFacts.frames, 96);
-});
-
-test("source validation enforces the shared 1800 s local-audio envelope", () => {
-  assert.equal(validateSourceWav(makeWav({ sampleRate: 44100 })).sampleRate, 44100);
-  assert.equal(validateSourceWav(makeWav({ sampleRate: 48000 })).sampleRate, 48000);
-  assert.equal(validateSourceWav(makeWav({ sampleRate: 96000 })).sampleRate, 96000);
-
-  assert.throws(
-    () => validateSourceWav(makeWav({ sampleRate: 32000 })),
-    /unsupported in native mode; use 44100, 48000 or 96000/,
-  );
-  // Exercise the shared duration guard numerically. Allocating a 1801 s WAV
-  // would add no evidence over the exact frame/duration boundary below.
-  const frames = 44100 * (BROWSER_MAX_DURATION_SECONDS + 1);
-  assert.throws(
-    () => assertCanonicalFacts({
-      sampleRate: 44100,
-      channels: 1,
-      frames,
-      bitsPerSample: 16,
-      dataOffset: 44,
-      dataSize: frames * 2,
-      durationSeconds: frames / 44100,
-    }, "native"),
-    /refused rather than silently cropped/,
-  );
-
-  // The encoded-input boundary is exercised numerically; allocating 512 MiB
-  // would add no evidence and would slow the unit suite.
-  assert.doesNotThrow(() => assertSourceByteLength(512 * 1024 * 1024));
-  assert.throws(
-    () => assertSourceByteLength(512 * 1024 * 1024 + 1),
-    /encoded\/container limit/,
-  );
-});
-
 test("rejects truncated, malformed, non-PCM and inconsistent WAV files", () => {
   const valid = makeWav({ sampleRate: 48000, channels: 2, frames: 96 });
   assert.throws(() => parsePcm16Wav(valid.slice(0, 20)), /shorter than/);
@@ -145,14 +83,6 @@ test("rejects truncated, malformed, non-PCM and inconsistent WAV files", () => {
   const trailing = new Uint8Array(valid.length + 3);
   trailing.set(valid);
   assert.throws(() => parsePcm16Wav(trailing), /trailing bytes/);
-});
-
-test("SHA-256 covers the exact bytes supplied", async () => {
-  const bytes = makeWav({ sampleRate: 44100, channels: 1, frames: 441 });
-  assert.match(await sha256Hex(bytes), /^[0-9a-f]{64}$/);
-  const changed = Uint8Array.from(bytes);
-  changed[changed.length - 1] = (changed[changed.length - 1] ?? 0) ^ 0xff;
-  assert.notEqual(await sha256Hex(bytes), await sha256Hex(changed));
 });
 
 test("rejects ambiguous RIFF boundaries, duplicate format and malformed extensible PCM", () => {

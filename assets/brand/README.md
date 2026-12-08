@@ -1,50 +1,48 @@
-# Audivane identity
+# Audivane brand kit
 
-The public project name is **Audivane**. Subtitle: **Blind audio comparisons.**
+The same kit ships in `audivane/abx` and `audivane/dsp` (`assets/brand/`).
 
-The symbol is a split A: two equal vanes, two listening sides, with a continuous
-open channel between them. It uses solid geometry and no effects so the same
-mark works in a single color and at small icon sizes.
+The symbol is a wave with a marked peak: sound, shaped and measured. It is one
+solid outline with no effects, so it works in a single colour and at small icon
+sizes. The wordmark is "Audivane" in Newsreader Medium. Every Audivane app, the
+website and the profile images use them.
 
 ## Files
 
-- [App icon](audivane-icon.svg): paper symbol on a navy tile, 256 × 256 viewBox; the source for `icons/`.
-- [Navy symbol](audivane-mark.svg): transparent, 256 × 256 viewBox, for light surfaces.
-- [Monochrome symbol](audivane-mark-mono.svg): `currentColor`, black by default;
-  set `color` when inlining, or change the fill for a standalone white export.
-- [Light-background wordmark](audivane-logo.svg): navy symbol and lettering.
-- [Dark-background wordmark](audivane-logo-dark.svg): paper symbol and lettering.
-- [Transparent PNG symbol](audivane-mark.png): 1024 × 1024 raster export of the navy symbol.
-- [Avatar](audivane-avatar.png): 500 × 500 full-bleed navy square for GitHub and similar profile images (the host rounds the corners).
-- [Preview sheet](audivane-preview.png): light/dark wordmarks and icon sizes.
-- [GitHub social preview](social-preview.png): 1280 × 640 link card for the repository's Settings → Social preview
-  (rendered by the website's `npm run social`).
+Each logo comes as SVG (the source), a standard PNG and a large PNG. PNGs have
+transparent backgrounds unless noted.
 
-The SVGs are the source assets. All lettering is outlined, so rendering does not
-depend on installed fonts, network access, embedded bitmap data or external files.
-The preview and PNG were rendered from these SVGs; they are not image-generated.
+| Logo | SVG | PNG | Large PNG |
+|---|---|---|---|
+| Wordmark for light backgrounds (navy) | [audivane-logo.svg](audivane-logo.svg) | [1744 × 512](audivane-logo.png) | [6976 × 2048](audivane-logo-large.png) |
+| Wordmark for dark backgrounds (paper) | [audivane-logo-dark.svg](audivane-logo-dark.svg) | [1744 × 512](audivane-logo-dark.png) | [6976 × 2048](audivane-logo-dark-large.png) |
+| Symbol, navy | [audivane-mark.svg](audivane-mark.svg) | [1024 × 1024](audivane-mark.png) | [4096 × 4096](audivane-mark-large.png) |
+| Symbol, paper | [audivane-mark-light.svg](audivane-mark-light.svg) | [1024 × 1024](audivane-mark-light.png) | [4096 × 4096](audivane-mark-light-large.png) |
+| App icon (navy tile) | [audivane-icon.svg](audivane-icon.svg) | [1024 × 1024](audivane-icon.png) | [4096 × 4096](audivane-icon-large.png) |
+
+Also included:
+
+- [Monochrome symbol](audivane-mark-mono.svg): `currentColor`, for inlining.
+- [Favicon](audivane-favicon.svg): the symbol on a full-bleed rounded navy tile.
+- [Icon sizes](icons/): 16 to 512 px PNGs of the app icon and a Windows ICO.
+- [Avatar](audivane-avatar.png): 500 × 500 opaque navy square for GitHub and other
+  profile images (the host rounds the corners).
+- [Preview sheet](audivane-preview.png): wordmarks and icon sizes on paper and navy.
+- [Social preview](social-preview.png): this repository's 1280 × 640 link card.
 
 ## Use
 
-Keep the internal gap open. Preserve the square symbol viewBox and leave at
-least one stem-width of clear space around the visible symbol. Use the supplied
-light/dark wordmark rather than putting charcoal lettering on a dark surface.
-Prefer the standalone mark below a 160 px total logo width; use the supplied
-simple geometry at 16/24/32 px rather than adding fine details.
+Keep the peak dot attached to the wave. Leave at least one stroke width of
+clear space around the symbol, and keep the square viewBox. Use the light or
+dark wordmark to suit the background rather than recolouring it. Below about
+160 px total width, use the symbol alone.
 
-Colors are the shared Audivane surfaces: navy `#0b1020` and paper `#f5f3ee`
-(the Midnight background and the Light background of the apps and website).
-On paper the symbol is navy; on navy it is paper. App icons and favicons are a
-navy tile (edge `#2b3756`) with the paper symbol, so they read on light and
-dark backgrounds alike. The product accent (blue, shared by DSP and ABX) stays inside the
-apps and are not used in the logo. Audivane DSP's app icon uses its own wave
-glyph in the same tile style (`dsp/assets/brand/audivane-dsp-icon.svg`).
-The wordmark is outlined from the project's IBM Plex Sans Medium font. Its
-[SIL Open Font License and attribution](../../apps/client/public/ibm-plex-OFL.txt)
-remain with the project; the logo requires no font installation.
-The original symbol is covered by the project [AGPL-3.0-only license](../../LICENSE).
+Colours: navy `#0b1020` and paper `#f5f3ee`. On paper the symbol is navy, on
+navy it is paper. App icons and favicons are a navy tile (edge `#2b3756`) with
+the paper symbol, so they read on light and dark backgrounds alike. The
+product blue stays inside the apps, where "DSP" or "ABX" follows the wordmark
+in Newsreader and the accent colour.
 
-Raster icon exports live in `icons/` (16–512 px PNG and a Windows ICO). The
-original SVG remains the source. The app header, browser favicon and site icons
-use this identity. Stable scientific/export identifiers do not need to change
-with the display branding.
+All lettering is outlined, so nothing depends on installed fonts. Newsreader
+is by Production Type under the SIL Open Font License 1.1, and the outlines
+keep that license. The symbol is covered by this repository's license.

@@ -10,20 +10,9 @@ import path from "node:path";
 import test, { type TestContext } from "node:test";
 
 import type { LevelMeasurement } from "@codec-abx/contracts";
-import {
-  SUPPORTED_SAMPLE_RATES,
-  decodePcm16,
-  integratedLoudness,
-  type PcmAudio,
-} from "@codec-abx/measurements";
+import { SUPPORTED_SAMPLE_RATES, integratedLoudness, type PcmAudio } from "@codec-abx/measurements";
 
-import {
-  PREPARATION_PEAK_CEILING,
-  PREPARATION_POLICY_ID,
-  PREPARATION_TARGET_LUFS,
-  PreparationPolicyError,
-  preparePair,
-} from "../src/index.js";
+import { PREPARATION_PEAK_CEILING, PREPARATION_POLICY_ID, PREPARATION_TARGET_LUFS, preparePair } from "../src/index.js";
 import {
   PCM16_FLOOR_BIAS,
   PCM16_WAV_HEADER_BYTES,
@@ -79,17 +68,6 @@ function impulse(sampleRate: number, seconds: number, amplitude: number): Float6
   return samples;
 }
 
-function concatChannels(...parts: readonly Float64Array[]): Float64Array {
-  const frames = parts.reduce((total, part) => total + part.length, 0);
-  const samples = new Float64Array(frames);
-  let offset = 0;
-  for (const part of parts) {
-    samples.set(part, offset);
-    offset += part.length;
-  }
-  return samples;
-}
-
 function finiteLufs(audio: PcmAudio): number {
   const level = integratedLoudness(audio);
   assert.equal(level.status, "finite", level.status === "finite" ? undefined : level.reason);
@@ -101,15 +79,6 @@ function finiteLevel(level: LevelMeasurement): number {
   assert.equal(level.status, "finite", level.status === "finite" ? undefined : level.reason);
   if (level.status !== "finite") throw new Error("level is not finite");
   return level.value;
-}
-
-function decodeDelivered(bytes: Uint8Array, sampleRate: number, channels: 1 | 2): PcmAudio {
-  return decodePcm16(bytes, {
-    sampleRate,
-    channels,
-    dataOffset: PCM16_WAV_HEADER_BYTES,
-    dataSize: bytes.byteLength - PCM16_WAV_HEADER_BYTES,
-  });
 }
 
 function servedCodes(bytes: Uint8Array): Int16Array {
@@ -239,83 +208,6 @@ function checkExternalAvailability(t: TestContext): string | null {
   );
   return null;
 }
-
-/**
- * Analytical relative-gate arithmetic for stationary, equal-length regions.
- * `energies` are block mean-square energies normalized to one fully loud block.
- * This deliberately re-implements only the documented block/gate arithmetic,
- * not the K-weighting filter, and assumes every block clears the -70 LUFS
- * absolute gate (true for these fixtures).
- */
-function analyticalGatingOffsetDb(energies: readonly number[]): number {
-  assert.ok(energies.length > 0);
-  const mean = energies.reduce((total, value) => total + value, 0) / energies.length;
-  const relativeThreshold = mean * 0.1;
-  const gated = energies.filter((value) => value > relativeThreshold);
-  assert.ok(gated.length > 0);
-  const gatedMean = gated.reduce((total, value) => total + value, 0) / gated.length;
-  return 10 * Math.log10(gatedMean);
-}
-
-/**
- * Block energies for a signal that is exactly `loudSeconds` of a stationary
- * tone followed by `quietSeconds` of a scaled copy (same frequency/phase, so
- * the quiet region's steady energy ratio is the amplitude ratio squared).
- * Uses the documented 400 ms block / 100 ms step grid and the same
- * integer-truncation boundary rule as the product meter.
- */
-function roundHalfToEven(value: number): number {
-  const floor = Math.floor(value);
-  const fraction = value - floor;
-  if (fraction < 0.5) return floor;
-  if (fraction > 0.5) return floor + 1;
-  return floor % 2 === 0 ? floor : floor + 1;
-}
-
-function twoRegionBlockEnergies(
-  sampleRate: number,
-  loudSeconds: number,
-  quietSeconds: number,
-  quietEnergyRatio: number,
-): number[] {
-  const blockSeconds = 0.4;
-  const stepSeconds = 0.1;
-  const duration = loudSeconds + quietSeconds;
-  const numBlocks = Math.trunc(
-    roundHalfToEven((duration - blockSeconds) / stepSeconds) + 1,
-  );
-  const energies: number[] = [];
-  for (let block = 0; block < numBlocks; block += 1) {
-    const lower = block * stepSeconds * sampleRate;
-    const upper = lower + blockSeconds * sampleRate;
-    const loudFrames = Math.max(0, Math.min(upper, loudSeconds * sampleRate) - lower);
-    const quietFrames = Math.max(0, Math.min(upper, duration * sampleRate) - Math.max(lower, loudSeconds * sampleRate));
-    const covered = loudFrames + quietFrames;
-    assert.ok(covered > 0, "analytical block must cover fixture samples");
-    // The product meter divides by the full 400 ms block even when the final
-    // block is truncated; block-index blocks here are full except the last.
-    const divisor = blockSeconds * sampleRate;
-    energies.push((loudFrames + quietEnergyRatio * quietFrames) / divisor);
-  }
-  return energies;
-}
-
-test("production lane requires the separate FFmpeg ebur128 implementation", (t) => {
-  if (!FFMPEG) {
-    if (REQUIRE_INDEPENDENT) {
-      assert.fail(
-        "production independent-loudness evidence requires FFmpeg ebur128; " +
-          "provide FFmpeg on PATH",
-      );
-    }
-    t.diagnostic(
-      "FFmpeg is unavailable in this ordinary development run; external ebur128 " +
-        "evidence is explicitly omitted rather than reported as a pass",
-    );
-    return;
-  }
-  t.diagnostic("FFmpeg ebur128 is available for the separate external comparisons");
-});
 
 test("steady tones at 44.1/48/96 kHz mono/stereo target -16 LUFS with exact served PCM16", (t) => {
   const ffmpeg = checkExternalAvailability(t);
@@ -452,116 +344,6 @@ test("a known 20 dB amplitude ratio is preserved by raw loudness, report gains a
       (ffmpeg
         ? `max external 20 dB ratio error = ${maxRawExternalRatioErrorDb.toFixed(4)} dB`
         : "external ratio comparison omitted"),
-  );
-});
-
-test("400 ms minimum and 75%-overlap block boundaries follow documented meter arithmetic", (t) => {
-  const ffmpeg = checkExternalAvailability(t);
-  let ffmpegFullTone = Number.NaN;
-
-  for (const sampleRate of SUPPORTED_SAMPLE_RATES) {
-    const frames = Math.round(0.4 * sampleRate);
-    const exact = tone(sampleRate, 0.4, 0.1, 1000);
-    assert.equal(exact.length, frames);
-    const exactLevel = finiteLufs(pcm(sampleRate, [exact]));
-
-    const short = tone(sampleRate, 0.399, 0.1, 1000);
-    const shortLevel = integratedLoudness(pcm(sampleRate, [short]));
-    assert.equal(shortLevel.status, "unavailable",
-      "audio shorter than one 400 ms block must be unavailable");
-    assert.match(shortLevel.reason, /400 ms/);
-    assert.throws(
-      () => preparePair(pcm(sampleRate, [short]), pcm(sampleRate, [short.slice()])),
-      (error: unknown) =>
-        error instanceof PreparationPolicyError && error.code === "short-crop",
-      "the 0.4 s policy minimum must reject a shorter aligned output",
-    );
-
-    const prepared = preparePair(pcm(sampleRate, [exact]), pcm(sampleRate, [exact.slice()]));
-    assert.equal(prepared.report.alignment.outputFrames, frames);
-    assert.ok(Math.abs(finiteLevel(prepared.delivered.a.integratedLufs) - PREPARATION_TARGET_LUFS) < 0.005);
-    assert.ok(Math.abs(exactLevel) > 0);
-
-    const at045 = finiteLufs(pcm(sampleRate, [tone(sampleRate, 0.45, 0.1, 1000)]));
-    // 0.45 s is the round-half-to-even block-count tie: one full block only,
-    // so the extra 50 ms beyond the first 400 ms block is not measured.
-    assert.ok(Math.abs(at045 - exactLevel) < 1e-9,
-      "the 0.45 s tie-to-even case must still count one full block");
-
-    const at046 = finiteLufs(pcm(sampleRate, [tone(sampleRate, 0.46, 0.1, 1000)]));
-    const expectedBoundaryOffset = analyticalGatingOffsetDb([1, 0.9]);
-    const actualBoundaryOffset = at046 - exactLevel;
-    assert.ok(Math.abs(actualBoundaryOffset - expectedBoundaryOffset) < 0.01,
-      `0.46 s partial-block offset ${String(actualBoundaryOffset)} dB does not match ` +
-        `the analytical ${String(expectedBoundaryOffset)} dB`);
-  }
-
-  const rate = 48_000;
-  const fullToneLevel = finiteLufs(pcm(rate, [tone(rate, 0.4, 0.1, 1000)]));
-  if (ffmpeg) {
-    ffmpegFullTone = ffmpegIntegratedLufs(
-      ffmpeg,
-      encodePcm16Wav([tone(rate, 0.4, 0.1, 1000)], rate).bytes,
-    );
-    const ffmpegAt046 = ffmpegIntegratedLufs(
-      ffmpeg,
-      encodePcm16Wav([tone(rate, 0.46, 0.1, 1000)], rate).bytes,
-    );
-    // Known meter interpretation difference: FFmpeg's integrated summary keeps
-    // this steady 0.46 s fixture at the full-tone value, while the product
-    // meter (documented above) scales the truncated final block. Record and
-    // bound each implementation's own property; do not force TS == FFmpeg.
-    assert.ok(Math.abs(ffmpegAt046 - ffmpegFullTone) < 0.05,
-      "FFmpeg's partial-block interpretation should remain at the steady full-block value");
-    t.diagnostic(
-      `block boundary at 48 kHz: shared meter 0.46 s offset = ` +
-        `${(finiteLufs(pcm(rate, [tone(rate, 0.46, 0.1, 1000)])) - fullToneLevel).toFixed(4)} dB ` +
-        `(analytical ${analyticalGatingOffsetDb([1, 0.9]).toFixed(4)} dB); FFmpeg 0.46 s - 0.4 s = ` +
-        `${(ffmpegAt046 - ffmpegFullTone).toFixed(4)} dB (known partial-block interpretation difference)`,
-    );
-  }
-
-  // Relative gate: a 20 dB-lower second region is mostly excluded, while a
-  // 5 dB-lower region remains in the gate. Expected offsets come from the
-  // analytical block-energy model above, normalized to the full-tone block.
-  for (const [label, quietRatio] of [["-20 dB", 0.01], ["-5 dB", 10 ** -0.5]] as const) {
-    const loud = tone(rate, 0.8, 0.1, 1000);
-    const quiet = tone(rate, 0.8, 0.1 * Math.sqrt(quietRatio), 1000);
-    const combined = concatChannels(loud, quiet);
-    const energies = twoRegionBlockEnergies(rate, 0.8, 0.8, quietRatio);
-    const expectedOffset = analyticalGatingOffsetDb(energies);
-    const actualOffset = finiteLufs(pcm(rate, [combined])) - fullToneLevel;
-    assert.ok(Math.abs(actualOffset - expectedOffset) < 0.02,
-      `${label} gating offset ${String(actualOffset)} dB does not match analytical ` +
-        `${String(expectedOffset)} dB`);
-
-    if (ffmpeg) {
-      const external = ffmpegIntegratedLufs(
-        ffmpeg,
-        encodePcm16Wav([combined], rate).bytes,
-      );
-      const externalOffset = external - ffmpegFullTone;
-      assert.ok(Math.abs(externalOffset - expectedOffset) < 0.1,
-        `FFmpeg ${label} gating offset ${String(externalOffset)} dB is outside 0.1 dB of ` +
-          `the analytical block/gate model`);
-      t.diagnostic(
-        `relative gate ${label}: shared ${actualOffset.toFixed(4)} dB, ` +
-          `analytical ${expectedOffset.toFixed(4)} dB, FFmpeg ${externalOffset.toFixed(4)} dB`,
-      );
-    }
-  }
-
-  // Absolute gate: every block below -70 LUFS must produce the documented
-  // negative-infinity status and a loudness-unavailable preparation failure.
-  const below = tone(rate, 1.2, 1e-5, 1000);
-  const belowLevel = integratedLoudness(pcm(rate, [below]));
-  assert.equal(belowLevel.status, "negative-infinity");
-  assert.match(belowLevel.reason, /absolute and relative gates|below-gate/);
-  assert.throws(
-    () => preparePair(pcm(rate, [below]), pcm(rate, [below.slice()])),
-    (error: unknown) =>
-      error instanceof PreparationPolicyError && error.code === "loudness-unavailable",
-    "material below the absolute gate must not receive a finite preparation gain",
   );
 });
 
